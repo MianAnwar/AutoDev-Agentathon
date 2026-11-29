@@ -1,0 +1,12 @@
+.env
+.env.api
+.env.worker
+.env.sandbox
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.py[cod]
+var/
+dist/
+build/

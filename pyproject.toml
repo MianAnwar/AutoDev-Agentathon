@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "patchwork-agent-service"
+version = "0.1.0"
+description = "Durable, human-approved GitHub change workflows powered by LiteLLM"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "alembic>=1.14,<2",
+  "aiosqlite>=0.20,<1",
+  "asyncpg>=0.30,<1",
+  "boto3>=1.35,<2",
+  "fastapi>=0.115,<1",
+  "httpx>=0.27,<1",
+  "opentelemetry-api>=1.29,<2",
+  "opentelemetry-exporter-otlp-proto-http>=1.29,<2",
+  "opentelemetry-instrumentation-fastapi>=0.50b0,<1",
+  "opentelemetry-sdk>=1.29,<2",
+  "pydantic-settings>=2.6,<3",
+  "pyjwt[crypto]>=2.10,<3",
+  "sqlalchemy[asyncio]>=2.0.36,<3",
+  "temporalio>=1.8,<2",
+  "uvicorn[standard]>=0.32,<1",
+]
+
+[project.scripts]
+patchwork-worker = "app.worker:main"
+patchwork-sandbox-worker = "app.sandbox_worker:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+include = ["alembic.ini", "migrations/**", "README.md"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fa">
+  <title>Patchwork — Agent run console</title>
+  <style>
+    :root {
+      --ink: #17202b;
+      --muted: #718091;
+      --line: #e7ebf0;
+      --surface: #fff;
+      --canvas: #f5f7fa;
+      --nav: #141d28;
+      --nav-soft: #202b38;
+      --blue: #3d6be8;
+      --blue-strong: #2f58cf;
+      --blue-pale: #eef3ff;
+      --green: #23845d;
+      --green-pale: #eaf7f0;
+      --amber: #b87519;
+      --amber-pale: #fff5e5;
+      --red: #b84d4d;
+      --red-pale: #fff0ef;
+      --shadow: 0 8px 24px rgba(22, 34, 50, .045), 0 1px 2px rgba(22, 34, 50, .04);
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--ink); font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14px; }
+    button, input, textarea, select { font: inherit; }
+    button { cursor: pointer; }
+    .app { min-height: 100vh; display: grid; grid-template-columns: 244px minmax(0, 1fr); }
+    .sidebar { min-height: 100vh; background: var(--nav); color: #d4dce5; display: flex; flex-direction: column; padding: 22px 14px 16px; }
+    .brand { display: flex; gap: 10px; align-items: center; padding: 0 10px 26px; color: white; font-size: 16px; font-weight: 700; letter-spacing: -.3px; }
+    .brand-mark { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: linear-gradient(140deg,#6689ff,#3765df); color: #fff; box-shadow: 0 5px 15px #355bd544; }
+    .brand-mark svg { width: 17px; height: 17px; }
+    .side-label { padding: 11px 10px 8px; color: #8492a0; text-transform: uppercase; letter-spacing: 1.1px; font-size: 10px; font-weight: 700; }
+    .nav-item { color: #aeb9c5; text-decoration: none; border: 0; background: transparent; display: flex; gap: 11px; align-items: center; width: 100%; padding: 10px; border-radius: 8px; margin: 2px 0; text-align: left; font-weight: 550; font-size: 13px; }
+    .nav-item:hover, .nav-item.active { background: var(--nav-soft); color: #fff; }
+    .nav-item.active { box-shadow: inset 2px 0 #7392ff; }
+    .nav-item svg { width: 16px; height: 16px; color: #91a0ae; }
+    .nav-item.active svg { color: #9db3ff; }
+    .nav-count { margin-left: auto; font-size: 11px; color: #b8c4d1; background: #303c49; padding: 2px 7px; border-radius: 10px; }
+    .side-project { margin: 7px 5px 0; padding: 12px 11px; border: 1px solid #303b47; border-radius: 9px; background: #1a2530; }
+    .project-row { display: flex; align-items: center; gap: 8px; color: #e3e9ef; font-size: 12px; font-weight: 600; }
+    .repo-dot { width: 7px; height: 7px; border-radius: 50%; background: #75c795; box-shadow: 0 0 0 3px #75c79522; }
+    .project-sub { padding: 8px 0 0 15px; color: #8f9dab; font-size: 11px; }
+    .sidebar-bottom { margin-top: auto; border-top: 1px solid #2a3541; padding: 15px 8px 2px; }
+    .health { display: flex; align-items: center; gap: 8px; color: #a7b4c1; font-size: 11px; }
+    .health-dot { width: 7px; height: 7px; border-radius: 50%; background: #53bd86; }
+    .user-row { display: flex; align-items: center; gap: 9px; padding-top: 16px; }
+    .avatar { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; color: #e4eaff; background: #465a85; font-size: 11px; font-weight: 700; }
+    .user-name { color: #e6ebf1; font-size: 12px; font-weight: 600; }
+    .user-role { color: #8d9aa8; font-size: 10px; padding-top: 2px; }
+    .main { min-width: 0; }
+    .topbar { height: 62px; border-bottom: 1px solid #e8ecf1; background: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 34px; }
+    .breadcrumbs { display: flex; align-items: center; gap: 9px; color: #8793a0; font-size: 12px; }
+    .breadcrumbs strong { color: #394451; font-weight: 600; }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .subtle-button { background: white; border: 1px solid var(--line); border-radius: 7px; padding: 8px 11px; color: #475362; font-size: 12px; font-weight: 600; }
+    .subtle-button:hover { border-color: #bac7d6; background: #fafbfc; }
+    .help-link { display: flex; align-items: center; gap: 7px; }
+    .help-link svg { width: 14px; height: 14px; }
+    .content { width: min(1360px, 100%); margin: 0 auto; padding: 27px 34px 56px; }
+    .page-heading { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; margin-bottom: 21px; }
+    .eyebrow { color: #8390a0; font-size: 10px; text-transform: uppercase; letter-spacing: 1.15px; font-weight: 700; }
+    h1 { margin: 5px 0 5px; font-size: 25px; letter-spacing: -.65px; line-height: 1.2; }
+    .page-subtitle { color: var(--muted); font-size: 12px; }
+    .run-id-box { text-align: right; padding-top: 6px; }
+    .run-id { color: #8793a0; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .demo-pill { display: inline-flex; gap: 6px; align-items: center; border: 1px solid #e1e7f0; background: #fff; color: #657286; border-radius: 20px; padding: 5px 9px; font-size: 10px; font-weight: 700; margin-top: 8px; }
+    .demo-pill::before { content: ""; width: 6px; height: 6px; background: #8399bd; border-radius: 50%; }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 17px 19px; border-bottom: 1px solid #edf0f3; }
+    .panel-title { font-weight: 700; font-size: 13px; letter-spacing: -.1px; }
+    .panel-caption { color: var(--muted); font-size: 11px; margin-top: 4px; }
+    .new-run { margin-bottom: 16px; }
+    .new-run .panel-head { border-bottom: 0; padding-bottom: 12px; }
+    .form-body { padding: 0 19px 17px; display: grid; grid-template-columns: minmax(220px, 1fr) minmax(280px, 1.7fr) 160px auto; gap: 12px; align-items: end; }
+    .field label { display: block; font-size: 10px; font-weight: 700; color: #6e7b89; margin-bottom: 6px; }
+    .field input, .field textarea, .field select { width: 100%; border: 1px solid #dce3eb; border-radius: 7px; background: #fff; color: #27313d; outline: none; padding: 10px 11px; font-size: 12px; }
+    .field input:focus, .field textarea:focus, .field select:focus { border-color: #7796ed; box-shadow: 0 0 0 3px #5879e51b; }
+    .field textarea { height: 38px; min-height: 38px; resize: vertical; line-height: 1.4; }
+    .field input::placeholder, .field textarea::placeholder { color: #a4afbc; }
+    .primary-btn { border: 1px solid var(--blue); color: white; background: var(--blue); border-radius: 7px; padding: 10px 14px; height: 38px; font-size: 12px; font-weight: 700; box-shadow: 0 2px 4px #3d6be822; white-space: nowrap; }
+    .primary-btn:hover { background: var(--blue-strong); }
+    .primary-btn:disabled { opacity: .6; cursor: progress; }
+    .status-strip { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 13px 19px; border-bottom: 1px solid #edf0f3; }
+    .status-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 20px; background: var(--amber-pale); color: var(--amber); font-size: 10px; font-weight: 700; }
+    .status-badge .badge-dot { width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+    .meta-chip { color: #6e7b89; background: #f6f8fa; border: 1px solid #edf0f3; border-radius: 20px; padding: 4px 8px; font-size: 10px; }
+    .meta-chip b { color: #404d5b; font-weight: 650; }
+    .workflow-wrap { padding: 16px 19px 20px; overflow-x: auto; }
+    .stage-track { min-width: 850px; display: grid; grid-template-columns: repeat(7,minmax(105px,1fr)); position: relative; }
+    .stage-track::before { content: ""; position: absolute; height: 2px; background: #e8edf2; left: 35px; right: 35px; top: 14px; }
+    .stage-progress { position: absolute; height: 2px; background: #6d8bf1; left: 35px; top: 14px; width: var(--progress, 52%); transition: width .5s ease; }
+    .stage { position: relative; z-index: 1; min-width: 0; text-align: center; padding: 0 4px; }
+    .stage-node { width: 29px; height: 29px; border: 2px solid #e3e8ee; background: #fff; color: #98a4b0; display: grid; place-items: center; border-radius: 50%; margin: 0 auto 9px; font-size: 10px; font-weight: 700; }
+    .stage.done .stage-node { border-color: #57a87d; color: #fff; background: #57a87d; }
+    .stage.done .stage-node svg { width: 13px; height: 13px; }
+    .stage.active .stage-node { border-color: #5278e8; background: #edf2ff; color: #3d6be8; box-shadow: 0 0 0 4px #edf2ff; }
+    .stage.failed .stage-node { border-color: #d15e58; color: #fff; background: #d15e58; }
+    .stage-name { color: #5d6977; font-size: 10px; font-weight: 700; white-space: nowrap; }
+    .stage.active .stage-name { color: #355ac3; }
+    .stage.done .stage-name { color: #37805c; }
+    .stage-role { color: #95a0ac; font-size: 9px; margin-top: 3px; white-space: nowrap; }
+    .stage.active .stage-role { color: #6982c9; }
+    .grid-main { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, .92fr); gap: 16px; margin-top: 16px; align-items: start; }
+    .activity-list { padding: 7px 19px 13px; }
+    .activity { display: grid; grid-template-columns: 25px minmax(0,1fr) auto; gap: 10px; padding: 10px 0; position: relative; }
+    .activity:not(:last-child)::after { content: ""; position: absolute; left: 11px; top: 33px; bottom: -2px; width: 1px; background: #e8edf1; }
+    .activity-icon { position: relative; z-index: 1; width: 23px; height: 23px; display: grid; place-items: center; border: 1px solid #e5eaf0; border-radius: 50%; background: #fff; color: #758496; }
+    .activity-icon svg { width: 12px; height: 12px; }
+    .activity-icon.success { color: #39835c; border-color: #cfe8d9; background: #f4fbf6; }
+    .activity-icon.wait { color: #b87519; border-color: #f1dfbd; background: #fffaf1; }
+    .activity-icon.live { color: #3d6be8; border-color: #d5def9; background: #f4f7ff; }
+    .activity-icon.fail { color: #b84d4d; border-color: #f0d2d0; background: #fff8f7; }
+    .activity-text { font-size: 11px; line-height: 1.45; color: #4d5966; }
+    .activity-text strong { color: #293440; font-weight: 700; }
+    .activity-text .sub { display: block; color: #8995a1; font-size: 10px; margin-top: 2px; }
+    .activity-time { color: #9ba5af; font-size: 9px; white-space: nowrap; padding-top: 3px; }
+    .approval-box { margin: 15px; border: 1px solid #efdfbf; border-radius: 10px; background: #fffcf6; overflow: hidden; }
+    .approval-header { padding: 13px 14px 11px; border-bottom: 1px solid #f2e9d9; display: flex; align-items: flex-start; gap: 10px; }
+    .approval-icon { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: #a76a16; background: #fff1d6; }
+    .approval-icon svg { width: 15px; height: 15px; }
+    .approval-heading { font-size: 12px; font-weight: 750; color: #4f3a20; }
+    .approval-sub { color: #9a815e; font-size: 10px; margin-top: 3px; }
+    .approval-content { padding: 13px 14px 14px; }
+    .proposal-summary { color: #5e5549; font-size: 11px; line-height: 1.55; }
+    .proposal-list { display: grid; gap: 7px; margin: 11px 0 12px; }
+    .proposal-row { display: flex; gap: 8px; color: #685f53; font-size: 10px; line-height: 1.4; }
+    .proposal-row span:first-child { color: #a06c21; font-weight: 800; }
+    .approval-meta { display: flex; gap: 6px; flex-wrap: wrap; padding-top: 9px; border-top: 1px solid #f1e7d7; }
+    .approval-meta span { color: #8b785e; background: #fff8e9; border: 1px solid #f1e6d3; padding: 4px 7px; border-radius: 5px; font-size: 9px; }
+    .approval-actions { display: flex; gap: 8px; margin-top: 13px; }
+    .approve-btn { background: #367b59; border: 1px solid #367b59; color: #fff; font-weight: 700; border-radius: 6px; padding: 8px 10px; font-size: 10px; flex: 1; }
+    .approve-btn:hover { background: #2c684a; }
+    .request-btn { background: #fff; border: 1px solid #e3d6c2; color: #7c684c; border-radius: 6px; padding: 8px 10px; font-size: 10px; font-weight: 650; }
+    .approval-actions button:disabled { opacity: .55; cursor: not-allowed; }
+    .approval-note { color: #a19075; font-size: 9px; text-align: center; line-height: 1.4; margin-top: 9px; }
+    .approval-state { margin: 15px; padding: 14px; border-radius: 9px; background: #f7f9fb; border: 1px solid #e9edf2; }
+    .approval-state strong { display: block; font-size: 11px; color: #45515e; }
+    .approval-state p { margin: 5px 0 0; color: #7b8793; font-size: 10px; line-height: 1.45; }
+    .approval-state.approved { background: #f3faf6; border-color: #d7ebde; }
+    .approval-state.approved strong { color: #397953; }
+    .approval-state.rejected { background: #fff6f5; border-color: #f0dddb; }
+    .lower-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; }
+    .artifact-list { padding: 4px 17px 12px; }
+    .artifact-row { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid #f0f2f5; }
+    .artifact-row:last-child { border-bottom: 0; }
+    .file-icon { width: 27px; height: 29px; border: 1px solid #e7ebf0; border-radius: 6px; background: #fafbfd; display: grid; place-items: center; color: #6680be; }
+    .file-icon svg { width: 14px; height: 14px; }
+    .artifact-info { min-width: 0; flex: 1; }
+    .artifact-name { color: #384452; font-size: 10px; font-weight: 700; }
+    .artifact-desc { color: #98a2ad; font-size: 9px; margin-top: 3px; }
+    .artifact-tag { color: #637386; background: #f1f4f7; border-radius: 4px; padding: 4px 6px; font-size: 8px; font-weight: 700; white-space: nowrap; }
+    .artifact-tag.locked { color: #a1aab4; background: #f5f6f8; }
+    .logs { padding: 10px 16px 15px; }
+    .log-toolbar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+    .log-tab { color: #8793a0; border: 0; background: transparent; padding: 5px 7px; border-radius: 5px; font-size: 9px; }
+    .log-tab.active { background: #edf2ff; color: #3c61ca; font-weight: 700; }
+    .live-label { margin-left: auto; color: #42815e; display: flex; align-items: center; gap: 5px; font-size: 9px; }
+    .live-label i { width: 5px; height: 5px; border-radius: 50%; background: #45a46c; }
+    .log-stream { max-height: 189px; overflow: auto; border: 1px solid #edf0f3; border-radius: 7px; background: #fbfcfd; padding: 3px 9px; }
+    .log-line { display: grid; grid-template-columns: 51px 51px minmax(0,1fr); gap: 7px; border-bottom: 1px solid #f0f2f4; padding: 7px 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; line-height: 1.45; }
+    .log-line:last-child { border-bottom: 0; }
+    .log-time { color: #a1aab4; }
+    .log-level { color: #4d8c69; font-weight: 750; }
+    .log-level.warn { color: #ba781b; }
+    .log-level.info { color: #6480c0; }
+    .log-message { color: #63707e; overflow-wrap: anywhere; }
+    .metrics-row { display: grid; grid-template-columns: repeat(4,1fr); gap: 8px; padding: 13px 17px 15px; }
+    .metric { min-width: 0; }
+    .metric-label { color: #98a2ad; font-size: 9px; }
+    .metric-value { color: #34404c; font-weight: 750; font-size: 13px; padding-top: 4px; }
+    .metric-value small { color: #97a1ac; font-size: 9px; font-weight: 500; }
+    .section-heading { display: flex; align-items: center; justify-content: space-between; }
+    .architecture-panel { margin-top: 17px; overflow: hidden; }
+    .architecture-intro { padding: 18px 20px 15px; }
+    .architecture-intro p { max-width: 930px; margin: 7px 0 0; color: #728090; font-size: 11px; line-height: 1.6; }
+    .architecture-content { display: none; padding: 0 20px 20px; }
+    .architecture-panel.open .architecture-content { display: block; }
+    .flow-diagram { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin: 5px 0 17px; }
+    .flow-card { min-height: 100px; padding: 12px; border: 1px solid #e5eaf0; border-radius: 8px; background: #fafbfd; position: relative; }
+    .flow-card:not(:last-child)::after { content: "→"; position: absolute; right: -10px; top: 40%; z-index: 2; color: #94a1b0; font-size: 15px; background: var(--surface); }
+    .flow-step { color: #9aa4af; text-transform: uppercase; letter-spacing: .7px; font-weight: 700; font-size: 8px; }
+    .flow-card strong { display: block; margin-top: 7px; color: #34404c; font-size: 11px; }
+    .flow-card p { color: #7d8995; font-size: 9px; line-height: 1.45; margin: 5px 0 0; }
+    .flow-card.highlight { border-color: #d6e0ff; background: #f7f9ff; }
+    .best-practices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .practice { display: flex; gap: 9px; padding: 10px; border: 1px solid #edf0f3; border-radius: 8px; }
+    .practice-check { flex: 0 0 18px; height: 18px; display: grid; place-items: center; color: #467b5b; background: #eff8f2; border-radius: 5px; font-size: 10px; }
+    .practice strong { display: block; color: #3e4a57; font-size: 10px; }
+    .practice p { margin: 4px 0 0; color: #86919c; font-size: 9px; line-height: 1.45; }
+    .architecture-footer { color: #8a95a0; font-size: 9px; margin-top: 14px; line-height: 1.5; }
+    .architecture-footer code { color: #566577; background: #f1f4f7; padding: 2px 4px; border-radius: 3px; }
+    .toast { position: fixed; z-index: 10; bottom: 20px; left: 50%; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; border: 1px solid #dce5f1; color: #364352; background: #fff; box-shadow: 0 8px 28px #17202b24; border-radius: 8px; padding: 10px 14px; font-size: 11px; transition: .2s ease; }
+    .toast.show { opacity: 1; transform: translate(-50%,0); }
+    .request-modal { position: fixed; inset: 0; z-index: 12; display: none; align-items: center; justify-content: center; background: #10192466; padding: 20px; }
+    .request-modal.show { display: flex; }
+    .modal-card { width: min(440px,100%); border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 22px 70px #10192444; padding: 20px; }
+    .modal-card h2 { margin: 0; font-size: 16px; }
+    .modal-card p { color: #768391; font-size: 11px; line-height: 1.5; }
+    .modal-card textarea { width: 100%; height: 90px; resize: vertical; border: 1px solid #dce3eb; border-radius: 7px; padding: 9px; font-size: 11px; outline: none; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 13px; }
+    .modal-actions button { border-radius: 6px; padding: 8px 11px; font-size: 10px; font-weight: 700; }
+    .modal-cancel { color: #667381; background: #fff; border: 1px solid #dfe5eb; }
+    .modal-send { color: white; background: var(--blue); border: 1px solid var(--blue); }
+    .fine-print { text-align: right; color: #a2abb4; font-size: 9px; padding: 13px 0 0; }
+    .empty-log { color: #9aa4ae; font-size: 10px; text-align: center; padding: 18px 5px; }
+    @media (max-width: 1120px) {
+      .form-body { grid-template-columns: 1fr 1.5fr 150px; }
+      .form-body .primary-btn { grid-column: 3; }
+      .grid-main { grid-template-columns: minmax(0,1.3fr) minmax(280px,.9fr); }
+      .content { padding-left: 24px; padding-right: 24px; }
+      .topbar { padding: 0 24px; }
+    }
+    @media (max-width: 860px) {
+      .app { grid-template-columns: 62px minmax(0,1fr); }
+      .sidebar { padding: 17px 8px; align-items: center; }
+      .brand { padding: 0 0 24px; }
+      .brand-name, .side-label, .nav-label, .nav-count, .side-project, .sidebar-bottom .user-copy { display: none; }
+      .nav-item { width: 42px; height: 42px; justify-content: center; padding: 0; }
+      .nav-item svg { width: 18px; height: 18px; }
+      .sidebar-bottom { width: 100%; padding: 14px 0 0; display: grid; justify-items: center; }
+      .health { font-size: 0; }
+      .user-row { padding-top: 13px; }
+      .topbar { padding: 0 18px; }
+      .content { padding: 21px 18px 40px; }
+      .grid-main { grid-template-columns: 1fr; }
+      .form-body { grid-template-columns: 1fr 1.4fr; }
+      .form-body .field:nth-child(3) { grid-column: 1; }
+      .form-body .primary-btn { grid-column: 2; grid-row: 2; justify-self: end; }
+    }
+    @media (max-width: 620px) {
+      .app { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .topbar { height: 52px; padding: 0 15px; }
+      .content { padding: 18px 12px 30px; }
+      .page-heading { margin-bottom: 15px; }
+      h1 { font-size: 21px; }
+      .page-subtitle { max-width: 240px; line-height: 1.45; }
+      .run-id-box { display: none; }
+      .help-link span { display: none; }
+      .form-body { grid-template-columns: 1fr; }
+      .form-body .field:nth-child(3), .form-body .primary-btn { grid-column: 1; grid-row: auto; justify-self: stretch; }
+      .panel-head { padding: 14px; }
+      .workflow-wrap { padding: 14px; }
+      .grid-main, .lower-grid { gap: 12px; }
+      .lower-grid { grid-template-columns: 1fr; }
+      .status-strip { padding: 11px 14px; }
+      .flow-diagram { grid-template-columns: 1fr 1fr; }
+      .flow-card:nth-child(2)::after { content: ""; }
+      .best-practices { grid-template-columns: 1fr; }
+      .metrics-row { grid-template-columns: 1fr 1fr; row-gap: 13px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" aria-label="Main navigation">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M6 5.5h8.5L18 9v9.5H6V5.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14 5.5V9h4M9 12h6M9 15h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></div>
+        <span class="brand-name">patchwork</span>
+      </div>
+      <div class="side-label">Workspace</div>
+      <button class="nav-item" data-scroll="new-run"><svg viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="nav-label">New request</span></button>
+      <button class="nav-item active" data-scroll="run-overview"><svg viewBox="0 0 24 24" fill="none"><path d="M4 5.5h16v13H4zM8 9h8M8 12h5M8 15h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="nav-label">Run console</span><span class="nav-count">1</span></button>
+      <button class="nav-item" data-scroll="artifacts"><svg viewBox="0 0 24 24" fill="none"><path d="M6 4.5h8l4 4v11H6v-15Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 4.5v4h4M9 12h6M9 15h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="nav-label">Artifacts</span></button>
+      <button class="nav-item" data-scroll="observability"><svg viewBox="0 0 24 24" fill="none"><path d="M4 18V6M4 18h16M7 15l4-5 3 2 5-6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19" cy="6" r="1.4" fill="currentColor"/></svg><span class="nav-label">Observability</span></button>
+      <div class="side-label" style="margin-top:14px">Repositories</div>
+      <div class="side-project"><div class="project-row"><i class="repo-dot"></i><span id="sidebarRepo">acme/payments-api</span></div><div class="project-sub">Connected · public</div></div>
+      <div class="sidebar-bottom">
+        <div class="health"><i class="health-dot"></i><span>All systems operational</span></div>
+        <div class="user-row"><div class="avatar">MA</div><div class="user-copy"><div class="user-name">Mian Anwar</div><div class="user-role">Workspace admin</div></div></div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="breadcrumbs"><span>Workspace</span><span>›</span><strong>Run console</strong></div>
+        <div class="top-actions"><button class="subtle-button help-link" id="architectureButton"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/><path d="M9.7 9a2.4 2.4 0 1 1 4.1 1.7c-1 .9-1.8 1.2-1.8 2.6M12 16.7h.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Architecture & best practices</span></button></div>
+      </header>
+      <div class="content">
+        <section class="page-heading" id="run-overview">
+          <div><div class="eyebrow">Engineering automation · Workspace / acme</div><h1>Agent run console</h1><div class="page-subtitle">A staged workflow for investigating, approving, and shipping repository changes.</div></div>
+          <div class="run-id-box"><div class="run-id" id="runIdHeader">RUN · PW-0248</div><div class="demo-pill">Interactive simulator</div></div>
+        </section>
+        <section class="panel new-run" id="new-run">
+          <div class="panel-head"><div><div class="panel-title">Submit a repository task</div><div class="panel-caption">Start with a public GitHub repository and a clear feature or bug report.</div></div><span class="meta-chip">Demo mode</span></div>
+          <form id="requestForm" class="form-body">
+            <div class="field"><label for="repoInput">GitHub repository URL</label><input id="repoInput" type="url" placeholder="https://github.com/org/repository" value="https://github.com/acme/payments-api" required></div>
+            <div class="field"><label for="taskInput">Feature, bug, or issue</label><textarea id="taskInput" placeholder="Describe the expected behavior or problem..." required>Prevent duplicate payment creation when clients retry a timed-out request.</textarea></div>
+            <div class="field"><label for="taskType">Request type</label><select id="taskType"><option>Bug fix</option><option>Feature request</option><option>Issue investigation</option><option>Refactor</option></select></div>
+            <button class="primary-btn" type="submit" id="startButton">Start simulated run <span aria-hidden="true">→</span></button>
+          </form>
+        </section>
+        <section class="panel" aria-labelledby="workflowTitle">
+          <div class="panel-head"><div><div class="panel-title" id="workflowTitle">Run workflow</div><div class="panel-caption" id="runDescription">Prevent duplicate charges on client retries · <span id="repoLabel">acme/payments-api</span></div></div><button class="subtle-button" id="copyRunId">Copy run ID</button></div>
+          <div class="status-strip"><span class="status-badge" id="runStatus"><i class="badge-dot"></i><span>Awaiting approval</span></span><span class="meta-chip">Source <b id="sourceCommit">91a2e67</b></span><span class="meta-chip">Branch <b id="branchName">agent/pw-0248-idempotency</b></span><span class="meta-chip">Started <b id="startedLabel">4 min ago</b></span><span class="meta-chip">Owner <b>mian@acme.dev</b></span></div>
+          <div class="workflow-wrap"><div class="stage-track" id="stageTrack" style="--progress: 50%"><div class="stage-progress" id="stageProgress"></div></div></div>
+        </section>
+        <div class="grid-main">
+          <section class="panel" aria-labelledby="activityTitle">
+            <div class="panel-head"><div><div class="panel-title" id="activityTitle">Run activity</div><div class="panel-caption">Timestamped stage events for this run</div></div><span class="meta-chip" id="activityCount">4 events</span></div>
+            <div class="activity-list" id="activityList"></div>
+          </section>
+          <section class="panel" aria-labelledby="approvalTitle">
+            <div class="panel-head"><div><div class="panel-title" id="approvalTitle">Human approval gate</div><div class="panel-caption">Implementation is blocked until an authorized reviewer approves.</div></div></div>
+            <div id="approvalArea"></div>
+          </section>
+        </div>
+        <div class="lower-grid">
+          <section class="panel" id="artifacts" aria-labelledby="artifactTitle">
+            <div class="panel-head"><div><div class="panel-title" id="artifactTitle">Run artifacts</div><div class="panel-caption">Versioned outputs are attached to the run record.</div></div><button class="subtle-button" id="artifactInfo">Retention policy</button></div>
+            <div class="artifact-list" id="artifactList"></div>
+          </section>
+          <section class="panel" id="observability" aria-labelledby="logsTitle">
+            <div class="panel-head"><div><div class="panel-title" id="logsTitle">Logs & observability</div><div class="panel-caption">Structured events · trace <span id="traceId">tr_8c19f20a</span></div></div><button class="subtle-button" id="copyTrace">Copy trace ID</button></div>
+            <div class="logs"><div class="log-toolbar"><button class="log-tab active" data-filter="all">All logs</button><button class="log-tab" data-filter="agent">Agent</button><button class="log-tab" data-filter="workflow">Workflow</button><span class="live-label"><i></i>Live stream</span></div><div class="log-stream" id="logStream" aria-live="polite"></div></div>
+            <div class="metrics-row"><div class="metric"><div class="metric-label">Model calls</div><div class="metric-value" id="metricCalls">6 <small>calls</small></div></div><div class="metric"><div class="metric-label">Tokens</div><div class="metric-value" id="metricTokens">8.4k</div></div><div class="metric"><div class="metric-label">Estimated spend</div><div class="metric-value" id="metricSpend">$0.08</div></div><div class="metric"><div class="metric-label">Elapsed</div><div class="metric-value" id="metricElapsed">03:42</div></div></div>
+          </section>
+        </div>
+        <section class="panel architecture-panel" id="architecturePanel">
+          <div class="architecture-intro"><div class="section-heading"><div><div class="eyebrow">System design</div><div class="panel-title" style="margin-top:5px">Where the workflow and agents belong</div></div><button class="subtle-button" id="toggleArchitecture">Show architecture</button></div><p>Keep the HTTP layer, durable process state, and agent execution separate. FastAPI accepts and tracks work; a workflow orchestrator coordinates discrete workers and persists progress while people or tools are needed.</p></div>
+          <div class="architecture-content">
+            <div class="flow-diagram">
+              <div class="flow-card"><div class="flow-step">01 · API</div><strong>FastAPI control surface</strong><p>Auth, repo URL validation, request limits, idempotency. Persist run record, enqueue workflow, return <code>202 + run_id</code>.</p></div>
+              <div class="flow-card highlight"><div class="flow-step">02 · Durable control plane</div><strong>Workflow orchestrator</strong><p>Owns state machine, retries, timeouts, cancellation, checkpoints, approval signals, and event history. Temporal is one option.</p></div>
+              <div class="flow-card"><div class="flow-step">03 · Isolated workers</div><strong>Specialist agent tasks</strong><p>Repo scout → diagnosis → plan → human approval → implementer → verifier → PR publisher. Each task has typed inputs/outputs and narrow tools.</p></div>
+              <div class="flow-card"><div class="flow-step">04 · Evidence & telemetry</div><strong>Artifacts, events, traces</strong><p>Object storage for outputs, database for run state, event stream for UI, and correlated OpenTelemetry traces and metrics.</p></div>
+            </div>
+            <div class="best-practices">
+              <div class="practice"><span class="practice-check">✓</span><div><strong>Do not put the whole cycle in one agent</strong><p>Model stages as separate, restartable tasks with explicit handoff contracts. The orchestrator—not an agent prompt—decides what runs next.</p></div></div>
+              <div class="practice"><span class="practice-check">✓</span><div><strong>Approval is a durable wait state</strong><p>Persist reviewer identity, timestamp, plan and diff hash. Only a validated approval event can unlock implementation or PR creation.</p></div></div>
+              <div class="practice"><span class="practice-check">✓</span><div><strong>Run repository code in a sandbox</strong><p>Use ephemeral, resource-limited workspaces pinned to a commit. Deny-by-default network, no host mounts, and never expose credentials to model context.</p></div></div>
+              <div class="practice"><span class="practice-check">✓</span><div><strong>Make side effects auditable and safe to retry</strong><p>Use idempotency keys, bounded retries with backoff, explicit deadlines, cancellation, and deduplication for GitHub writes.</p></div></div>
+              <div class="practice"><span class="practice-check">✓</span><div><strong>Keep the LiteLLM key in server-side secrets</strong><p>Load <code>LITELLM_API_KEY</code> from a secret manager/environment at worker startup. Use model aliases, per-run budgets, timeouts, and token/spend attribution.</p></div></div>
+              <div class="practice"><span class="practice-check">✓</span><div><strong>Give GitHub the smallest required permissions</strong><p>Use a GitHub App installed on selected repos, with short-lived installation tokens and only the permissions needed for contents and pull requests.</p></div></div>
+              <div class="practice"><span class="practice-check">✓</span><div><strong>Keep evidence separate from logs</strong><p>Store diagnosis, plan, patch, test report and PR payload as versioned artifacts with checksums and retention rules. Redact secrets from logs.</p></div></div>
+              <div class="practice"><span class="practice-check">✓</span><div><strong>Scale by queue and resource class</strong><p>Separate orchestration from CPU-heavy builds. Limit concurrency per repo and tenant; use worker pools, quotas, backpressure and dead-letter handling.</p></div></div>
+            </div>
+            <div class="architecture-footer">Suggested API surface: <code>POST /v1/runs</code> · <code>GET /v1/runs/{id}</code> · <code>POST /v1/runs/{id}/approval</code> · <code>POST /v1/runs/{id}/cancel</code> · stream events over SSE/WebSocket. For heavy work, FastAPI should enqueue rather than hold the request open; LiteLLM is the model gateway and usage boundary.</div>
+          </div>
+        </section>
+        <div class="fine-print">Static front-end simulator · No repository is cloned and no GitHub action is performed.</div>
+      </div>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <div class="request-modal" id="requestModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card"><h2 id="modalTitle">Request a plan revision</h2><p>The run will remain paused. Your notes become part of the approval record and return the plan to its owner for revision.</p><textarea id="revisionNotes" placeholder="What should change in the proposed plan?"></textarea><div class="modal-actions"><button class="modal-cancel" id="cancelRevision">Go back</button><button class="modal-send" id="sendRevision">Request revision</button></div></div>
+  </div>
+  <script>
+    const checkIcon = '<svg viewBox="0 0 20 20" fill="none"><path d="m4 10 4 4 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const icons = {
+      api: '<svg viewBox="0 0 20 20" fill="none"><path d="M4 5h12v10H4zM7 8h6M7 11h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      inspect: '<svg viewBox="0 0 20 20" fill="none"><circle cx="8.5" cy="8.5" r="4.5" stroke="currentColor" stroke-width="1.5"/><path d="m12 12 4 4M7 8.5h3M8.5 7v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+      plan: '<svg viewBox="0 0 20 20" fill="none"><path d="M5 4.5h10v12H5zM7.5 8h5M7.5 11h5M7.5 14h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      human: '<svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="6.5" r="3" stroke="currentColor" stroke-width="1.5"/><path d="M4.5 16a5.5 5.5 0 0 1 11 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+      code: '<svg viewBox="0 0 20 20" fill="none"><path d="m7 6-4 4 4 4m6-8 4 4-4 4m-2-10-2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      test: '<svg viewBox="0 0 20 20" fill="none"><path d="M7 3.5h6M8 3.5v5l-4 7a1 1 0 0 0 .9 1.5h10.2A1 1 0 0 0 16 15.5l-4-7v-5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.5 13h7" stroke="currentColor" stroke-width="1.5"/></svg>',
+      pr: '<svg viewBox="0 0 20 20" fill="none"><circle cx="5" cy="5" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="5" cy="15" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="15" cy="15" r="2" stroke="currentColor" stroke-width="1.5"/><path d="M5 7v6m2-8h2a4 4 0 0 1 4 4v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+      artifact: '<svg viewBox="0 0 20 20" fill="none"><path d="M5 3.5h7l3 3v10H5zM12 3.5v3h3M7.5 10h5M7.5 13h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    };
+    const stageDefs = [
+      {name:'Intake', role:'FastAPI · control plane', key:'intake', icon:'api'},
+      {name:'Inspect repo', role:'Repo scout agent', key:'inspect', icon:'inspect'},
+      {name:'Diagnose & plan', role:'Planner agent', key:'plan', icon:'plan'},
+      {name:'Human approval', role:'Authorized reviewer', key:'approval', icon:'human'},
+      {name:'Implement', role:'Code agent', key:'implement', icon:'code'},
+      {name:'Verify', role:'Verifier agent', key:'verify', icon:'test'},
+      {name:'Open pull request', role:'PR publisher', key:'pr', icon:'pr'}
+    ];
+    const state = {
+      runId:'PW-0248', repo:'acme/payments-api', issue:'Prevent duplicate charges on client retries.', requestType:'Bug fix',
+      branch:'agent/pw-0248-idempotency', commit:'91a2e67', trace:'tr_8c19f20a', status:'approval', active:3,
+      activities:[], logs:[], artifacts:[], calls:6, tokens:8400, spend:.08, filter:'all', busy:false, approvedBy:''
+    };
+    const initialActivities = [
+      {kind:'success', icon:'api', title:'Run accepted and queued', detail:'Request validated · idempotency key stored · workflow started', time:'4m ago'},
+      {kind:'success', icon:'inspect', title:'Repository inspected at pinned commit', detail:'Repo scout mapped 12 relevant files and checked contribution guidance', time:'3m ago'},
+      {kind:'success', icon:'plan', title:'Diagnosis and implementation plan prepared', detail:'Likely missing idempotency handling in payment creation path · confidence 0.92', time:'2m ago'},
+      {kind:'wait', icon:'human', title:'Waiting for reviewer approval', detail:'Implementation worker is blocked until this plan is approved', time:'1m ago'}
+    ];
+    const initialArtifacts = [
+      {name:'repository-map.json', desc:'Files, languages, entry points · 14 KB', tag:'Repo scout', ready:true},
+      {name:'diagnosis.md', desc:'Evidence, suspected cause, confidence · 5 KB', tag:'Diagnosis', ready:true},
+      {name:'implementation-plan.md', desc:'Proposed changes and risk notes · 3 KB', tag:'Needs approval', ready:true},
+      {name:'patch.diff', desc:'Generated only after approval', tag:'Locked', ready:false},
+      {name:'test-report.json', desc:'Build and test results', tag:'Locked', ready:false},
+      {name:'pull-request.md', desc:'Draft title, summary, checks and links', tag:'Locked', ready:false}
+    ];
+    const initialLogs = [
+      ['10:42:02','INFO','workflow','run.created run_id=PW-0248 actor=mian@acme.dev'],
+      ['10:42:03','INFO','workflow','repo.validated visibility=public commit=91a2e67'],
+      ['10:42:19','INFO','agent','repo_scout.completed files_indexed=148 confidence=0.92'],
+      ['10:43:11','INFO','agent','planner.completed artifact=implementation-plan.md'],
+      ['10:43:12','WARN','workflow','approval.required stage=implement blocked=true'],
+      ['10:43:12','INFO','workflow','workflow.waiting signal=reviewer_approval']
+    ];
+    const $ = id => document.getElementById(id);
+    function escapeHtml(value) { return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function renderStages() {
+      const track = $('stageTrack');
+      track.innerHTML = '<div class="stage-progress" id="stageProgress"></div>' + stageDefs.map((s,i)=>{
+        const cls = i < state.active ? 'done' : i === state.active ? 'active' : '';
+        const node = i < state.active ? checkIcon : String(i+1).padStart(2,'0');
+        return `<div class="stage ${cls}" data-stage="${s.key}"><div class="stage-node">${node}</div><div class="stage-name">${s.name}</div><div class="stage-role">${s.role}</div></div>`;
+      }).join('');
+      const progress = state.active === 0 ? '0%' : `${Math.min(100, state.active / (stageDefs.length-1) * 100)}%`;
+      $('stageTrack').style.setProperty('--progress', progress);
+    }
+    function renderActivities() {
+      $('activityList').innerHTML = state.activities.map(a=>`<div class="activity"><div class="activity-icon ${a.kind}">${icons[a.icon] || icons.api}</div><div class="activity-text"><strong>${escapeHtml(a.title)}</strong><span class="sub">${escapeHtml(a.detail)}</span></div><div class="activity-time">${escapeHtml(a.time)}</div></div>`).join('');
+      $('activityCount').textContent = `${state.activities.length} events`;
+    }
+    function renderApproval() {
+      const area = $('approvalArea');
+      if(state.status === 'approval') {
+        area.innerHTML = `<div class="approval-box"><div class="approval-header"><div class="approval-icon">${icons.human}</div><div><div class="approval-heading">Review the proposed change</div><div class="approval-sub">Decision is recorded against this run and plan revision.</div></div></div><div class="approval-content"><div class="proposal-summary">The retry path can create a second payment when the client times out before receiving a response. The plan adds an idempotency key to the payment creation path and checks the existing request before creating a new charge.</div><div class="proposal-list"><div class="proposal-row"><span>+</span><span>Persist and validate the client idempotency key.</span></div><div class="proposal-row"><span>+</span><span>Return the original result for a repeated key; reject key reuse with a different payload.</span></div><div class="proposal-row"><span>+</span><span>Add regression coverage for concurrent retries and key conflicts.</span></div></div><div class="approval-meta"><span>3 files expected</span><span>Low risk</span><span>Plan v1 · 0.92 confidence</span></div><div class="approval-actions"><button class="approve-btn" id="approveButton">Approve implementation</button><button class="request-btn" id="requestButton">Request changes</button></div><div class="approval-note">Approving this plan authorizes code changes in the isolated workspace. PR creation remains a separate workflow stage.</div></div></div>`;
+        $('approveButton').addEventListener('click', approveRun);
+        $('requestButton').addEventListener('click', ()=> $('requestModal').classList.add('show'));
+      } else if (state.status === 'approved' || state.status === 'running' || state.status === 'complete') {
+        const headline = state.status === 'complete' ? 'Pull request draft prepared' : state.status === 'approved' ? 'Approval recorded' : 'Implementation in progress';
+        const desc = state.status === 'complete' ? 'The simulator prepared a PR payload. Connect a GitHub App in production to create the PR.' : `Approved by ${state.approvedBy || 'mian@acme.dev'} · approval attached to plan v1 and commit ${state.commit}.`;
+        area.innerHTML = `<div class="approval-state approved"><strong>${headline}</strong><p>${desc}</p></div>`;
+      } else if (state.status === 'changes') {
+        area.innerHTML = `<div class="approval-state rejected"><strong>Revision requested · run paused</strong><p>Reviewer notes are recorded. The planner would receive the notes and produce a new version for review. No implementation has started.</p></div>`;
+      } else {
+        area.innerHTML = `<div class="approval-state"><strong>Approval gate is closed</strong><p>When the plan is ready, it will appear here. No downstream worker can run until an authorized approval is recorded.</p></div>`;
+      }
+    }
+    function renderArtifacts() {
+      $('artifactList').innerHTML = state.artifacts.map(a=>`<div class="artifact-row"><div class="file-icon">${icons.artifact}</div><div class="artifact-info"><div class="artifact-name">${escapeHtml(a.name)}</div><div class="artifact-desc">${escapeHtml(a.desc)}</div></div><span class="artifact-tag ${a.ready?'':'locked'}">${escapeHtml(a.tag)}</span></div>`).join('');
+    }
+    function renderLogs() {
+      const rows = state.logs.filter(l=>state.filter==='all' || l[2]===state.filter);
+      $('logStream').innerHTML = rows.length ? rows.map(l=>`<div class="log-line"><span class="log-time">${escapeHtml(l[0])}</span><span class="log-level ${l[1]==='WARN'?'warn':l[1]==='INFO'?'info':''}">${escapeHtml(l[1])}</span><span class="log-message">${escapeHtml(l[3])}</span></div>`).join('') : '<div class="empty-log">No entries for this filter yet.</div>';
+      $('logStream').scrollTop = $('logStream').scrollHeight;
+    }
+    function setStatus(status, label) {
+      state.status=status;
+      $('runStatus').innerHTML = `<i class="badge-dot"></i><span>${escapeHtml(label)}</span>`;
+      $('runStatus').style.background = status==='complete' ? 'var(--green-pale)' : status==='changes' ? 'var(--red-pale)' : status==='running' || status==='queued' ? 'var(--blue-pale)' : 'var(--amber-pale)';
+      $('runStatus').style.color = status==='complete' ? 'var(--green)' : status==='changes' ? 'var(--red)' : status==='running' || status==='queued' ? 'var(--blue)' : 'var(--amber)';
+      renderApproval();
+    }
+    function stamp() { return new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}); }
+    function addLog(level, source, message) { state.logs.push([stamp(), level, source, message]); renderLogs(); }
+    function addActivity(kind, icon, title, detail) { state.activities.push({kind,icon,title,detail,time:'just now'}); renderActivities(); }
+    function addArtifact(name, desc, tag) { const old=state.artifacts.find(a=>a.name===name); if(old){old.ready=true;old.tag=tag;old.desc=desc;}else state.artifacts.push({name,desc,tag,ready:true}); renderArtifacts(); }
+    function toast(message) { const node=$('toast'); node.textContent=message; node.classList.add('show'); clearTimeout(toast.timer); toast.timer=setTimeout(()=>node.classList.remove('show'),2400); }
+    function slugFromRepo(url) { try { const u=new URL(url); const parts=u.pathname.split('/').filter(Boolean); if(u.hostname!=='github.com'||parts.length<2) return null; return `${parts[0]}/${parts[1].replace(/\.git$/,'')}`; } catch { return null; } }
+    function sleep(ms) { return new Promise(resolve=>setTimeout(resolve,ms)); }
+    async function startRun(repo, request, type) {
+      if(state.busy) return;
+      state.busy=true;
+      const slug=slugFromRepo(repo);
+      if(!slug) { toast('Enter a valid github.com/org/repository URL.'); state.busy=false; return; }
+      state.repo=slug; state.issue=request.trim(); state.requestType=type; state.runId=`PW-${String(Math.floor(1000+Math.random()*8999))}`; state.trace=`tr_${Math.random().toString(16).slice(2,10)}`; state.commit=['c48ad02','7fb199a','3d82bc1','a6e432f'][Math.floor(Math.random()*4)]; state.branch=`agent/${state.runId.toLowerCase()}-${slug.split('/')[1].slice(0,12)}`;
+      state.active=0; state.activities=[]; state.logs=[]; state.artifacts=[]; state.approvedBy=''; state.calls=0; state.tokens=0; state.spend=0; state.filter='all';
+      $('sidebarRepo').textContent=slug; $('repoLabel').textContent=slug; $('runIdHeader').textContent=`RUN · ${state.runId}`; $('sourceCommit').textContent=state.commit; $('branchName').textContent=state.branch; $('startedLabel').textContent='just now'; $('runDescription').innerHTML=`${escapeHtml(request)} · <span id="repoLabel">${escapeHtml(slug)}</span>`; $('traceId').textContent=state.trace;
+      $('metricCalls').innerHTML='0 <small>calls</small>'; $('metricTokens').textContent='0'; $('metricSpend').textContent='$0.00'; $('metricElapsed').textContent='00:00';
+      renderStages(); renderActivities(); renderArtifacts(); setStatus('queued','Queued'); addLog('INFO','workflow',`run.created run_id=${state.runId} request_type="${type}"`);
+      $('startButton').disabled=true;
+      const steps=[
+        {stage:0,label:'Request accepted',kind:'success',icon:'api',title:'Run accepted and queued',detail:'Input validated · run record persisted · workflow dispatched',log:'run.accepted http_status=202 workflow=repo_task_v1',artifact:null},
+        {stage:1,label:'Repository inspection',kind:'success',icon:'inspect',title:'Repository inspected in isolated workspace',detail:`Pinned ${state.commit} · contribution guidance and relevant files indexed`,log:`repo_scout.completed repo=${slug} commit=${state.commit} workspace=ephemeral`,artifact:{name:'repository-map.json',desc:'Files, languages, entry points · 14 KB',tag:'Repo scout'}},
+        {stage:2,label:'Diagnosis & plan ready',kind:'success',icon:'plan',title:'Diagnosis and proposed plan prepared',detail:'Evidence and change scope attached as reviewable artifacts',log:'planner.completed artifact=implementation-plan.md confidence=0.88',artifact:{name:'diagnosis.md',desc:'Evidence, suspected cause, confidence · 5 KB',tag:'Diagnosis'}},
+        {stage:3,label:'Awaiting approval',kind:'wait',icon:'human',title:'Waiting for reviewer approval',detail:'Implementation is paused until an authorized reviewer approves plan v1',log:'workflow.waiting signal=reviewer_approval stage=implement',artifact:{name:'implementation-plan.md',desc:'Proposed changes and risk notes · 3 KB',tag:'Needs approval'}}
+      ];
+      for(const step of steps) {
+        await sleep(1100);
+        state.active=step.stage; renderStages(); setStatus(step.stage===3?'approval':'running',step.label);
+        addActivity(step.kind,step.icon,step.title,step.detail); addLog(step.kind==='wait'?'WARN':'INFO',step.stage===1||step.stage===2?'agent':'workflow',step.log);
+        if(step.artifact) addArtifact(step.artifact.name,step.artifact.desc,step.artifact.tag);
+      }
+      state.calls=3; state.tokens=4280; state.spend=.04; $('metricCalls').innerHTML='3 <small>calls</small>'; $('metricTokens').textContent='4.3k'; $('metricSpend').textContent='$0.04'; $('metricElapsed').textContent='00:05';
+      state.busy=false; $('startButton').disabled=false; toast('Run is waiting at the approval gate.');
+    }
+    async function approveRun() {
+      if(state.busy || state.status!=='approval') return;
+      state.busy=true; state.approvedBy='mian@acme.dev'; state.active=4; renderStages(); setStatus('approved','Approval recorded');
+      addActivity('success','human','Plan approved by mian@acme.dev','Approval event stored with reviewer, timestamp, plan version and source commit');
+      addLog('INFO','workflow',`approval.recorded reviewer=${state.approvedBy} plan_version=v1`);
+      addLog('INFO','workflow','workflow.signal_received signal=reviewer_approval decision=approved');
+      toast('Approval recorded. Starting isolated implementation.'); await sleep(800); setStatus('running','Implementing');
+      addActivity('live','code','Implementer started in isolated workspace','Scoped write tools enabled · model receives task context, not credentials'); addLog('INFO','agent','implementer.started workspace=ephemeral permissions=repo_write');
+      state.calls+=2; state.tokens+=3900; state.spend+=.04; updateMetrics(); await sleep(1500);
+      state.active=5; renderStages(); addActivity('success','code','Patch generated for review','Changed 3 files · patch is attached to this run for verification'); addLog('INFO','agent','implementer.completed changed_files=3 artifact=patch.diff');
+      addArtifact('patch.diff','3 files changed · 42 additions · 8 deletions','Patch v1');
+      await sleep(800); addActivity('live','test','Verifier running build and targeted tests','Runs in a clean workspace against the exact proposed patch'); addLog('INFO','agent','verifier.started checks=lint,unit,integration');
+      state.calls+=1; state.tokens+=800; state.spend+=.01; updateMetrics(); await sleep(1500);
+      addActivity('success','test','Verification passed','Lint passed · 42 tests passed · no secrets detected in diff'); addLog('INFO','agent','verifier.completed passed=true tests=42 lint=passed');
+      addArtifact('test-report.json','Lint passed · 42 tests passed · 1.8 sec','Passed');
+      await sleep(700); state.active=6; renderStages(); addActivity('live','pr','PR payload prepared','Title, summary, test evidence, and branch are ready for GitHub publication'); addLog('INFO','agent','pr_publisher.prepared branch='+state.branch+' side_effect=simulated');
+      addArtifact('pull-request.md','Draft title, summary, checks and links','PR draft'); await sleep(800);
+      state.active=7; renderStages(); setStatus('complete','PR draft ready'); addActivity('success','pr','Pull request draft ready','Simulator stops before GitHub write · production publisher uses GitHub App installation token'); addLog('INFO','workflow','workflow.completed outcome=pr_draft_ready github_write=not_performed');
+      state.calls+=1; state.tokens+=280; state.spend+=.005; updateMetrics(); state.busy=false; renderApproval(); toast('Simulation complete. PR draft artifact is ready.');
+    }
+    function updateMetrics() { $('metricCalls').innerHTML=`${state.calls} <small>calls</small>`; $('metricTokens').textContent=state.tokens>=1000?`${(state.tokens/1000).toFixed(1)}k`:String(state.tokens); $('metricSpend').textContent=`$${state.spend.toFixed(2)}`; $('metricElapsed').textContent='00:09'; }
+    function resetDefault() {
+      state.activities=initialActivities.slice(); state.logs=initialLogs.slice(); state.artifacts=initialArtifacts.slice(); renderStages(); renderActivities(); renderArtifacts(); renderLogs(); renderApproval();
+    }
+    $('requestForm').addEventListener('submit',e=>{e.preventDefault();startRun($('repoInput').value,$('taskInput').value,$('taskType').value);});
+    $('copyRunId').addEventListener('click',()=>{navigator.clipboard?.writeText(state.runId).then(()=>toast(`Copied ${state.runId}`)).catch(()=>toast(`Run ID: ${state.runId}`)) || toast(`Run ID: ${state.runId}`);});
+    $('copyTrace').addEventListener('click',()=>{navigator.clipboard?.writeText(state.trace).then(()=>toast('Trace ID copied')).catch(()=>toast(`Trace ID: ${state.trace}`)) || toast(`Trace ID: ${state.trace}`);});
+    $('architectureButton').addEventListener('click',()=>{ $('architecturePanel').classList.add('open'); $('toggleArchitecture').textContent='Hide architecture'; $('architecturePanel').scrollIntoView({behavior:'smooth',block:'start'}); });
+    $('toggleArchitecture').addEventListener('click',()=>{const open=$('architecturePanel').classList.toggle('open');$('toggleArchitecture').textContent=open?'Hide architecture':'Show architecture';});
+    document.querySelectorAll('.nav-item[data-scroll]').forEach(btn=>btn.addEventListener('click',()=>{document.getElementById(btn.dataset.scroll).scrollIntoView({behavior:'smooth',block:'start'});document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active'));btn.classList.add('active');}));
+    document.querySelectorAll('.log-tab').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('.log-tab').forEach(x=>x.classList.remove('active'));btn.classList.add('active');state.filter=btn.dataset.filter;renderLogs();}));
+    $('artifactInfo').addEventListener('click',()=>toast('Production default: encrypted object storage, checksums, tenant-scoped access, and configurable retention.'));
+    $('cancelRevision').addEventListener('click',()=>{ $('requestModal').classList.remove('show'); });
+    $('sendRevision').addEventListener('click',()=>{const note=$('revisionNotes').value.trim();if(!note){$('revisionNotes').focus();return;} $('requestModal').classList.remove('show'); $('revisionNotes').value=''; state.active=3; renderStages(); setStatus('changes','Changes requested'); addActivity('fail','human','Plan revision requested by mian@acme.dev',note); addLog('WARN','workflow','approval.revision_requested reviewer=mian@acme.dev implementation_blocked=true'); toast('Revision request recorded. Run remains paused.');});
+    $('requestModal').addEventListener('click',e=>{if(e.target===$('requestModal')) $('requestModal').classList.remove('show');});
+    resetDefault();
+  </script>
+</body>
+</html>
