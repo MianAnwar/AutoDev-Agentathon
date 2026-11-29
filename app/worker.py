@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 
 from temporalio.worker import Worker
 
@@ -19,6 +20,7 @@ from app.temporal.activities import (
     publish_pull_request,
     record_approval,
     scout_repository,
+    verify_patch,
 )
 from app.temporal.workflows import RepositoryChangeWorkflow
 
@@ -44,19 +46,41 @@ async def run_worker() -> None:
             cleanup_workspace,
             finish_run,
             mark_run_failed,
+            *([verify_patch] if settings.sandbox_task_queue == settings.temporal_task_queue else []),
         ],
-        max_concurrent_activities=16,
+        max_concurrent_activities=8,
         max_concurrent_workflow_tasks=100,
     )
+    health_server = None
+    if os.environ.get("PATCHWORK_DAEMON_HEALTH") == "1":
+        health_server = await asyncio.start_server(_handle_health_request, "0.0.0.0", 1234)
     try:
         await worker.run()
     finally:
+        if health_server:
+            health_server.close()
+            await health_server.wait_closed()
         dispatcher.cancel()
         janitor.cancel()
         try:
             await asyncio.gather(dispatcher, janitor, return_exceptions=True)
         except asyncio.CancelledError:
             pass
+
+
+async def _handle_health_request(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    try:
+        request_line = await asyncio.wait_for(reader.readline(), timeout=1)
+        healthy = request_line.split(b" ", 2)[:2] == [b"GET", b"/health"]
+        status = b"200 OK" if healthy else b"404 Not Found"
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.1 " + status + b"\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+        await writer.drain()
+    except (TimeoutError, asyncio.IncompleteReadError):
+        pass
+    finally:
+        writer.close()
+        await writer.wait_closed()
 
 
 async def run_workspace_janitor() -> None:

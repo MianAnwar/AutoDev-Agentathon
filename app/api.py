@@ -18,8 +18,6 @@ from app.schemas import ApprovalRequest, RunAccepted, RunCreate, RunView
 from app.security import require_requester, require_reviewer
 from app.services.artifacts import artifact_store
 from app.services.observability import configure_tracing, instrument_fastapi
-from app.services.temporal_client import connect_temporal
-from app.temporal.workflows import RepositoryChangeWorkflow
 
 logger = logging.getLogger("patchwork.api")
 settings = get_settings()
@@ -28,8 +26,6 @@ tracer_provider = configure_tracing("patchwork-api")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    client = await connect_temporal(settings)
-    app.state.temporal = client
     yield
     await engine.dispose()
 
@@ -412,14 +408,12 @@ async def liveness() -> dict[str, str]:
 
 
 @app.get("/health/ready")
-async def readiness(request: Request, session: AsyncSession = Depends(get_session)) -> dict[str, str]:
+async def readiness(session: AsyncSession = Depends(get_session)) -> dict[str, str]:
     try:
         await session.execute(select(Run.id).limit(1))
     except Exception as exc:
         logger.warning("readiness_database_failed error_type=%s", type(exc).__name__)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Database unavailable") from exc
-    if not getattr(request.app.state, "temporal", None):
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Workflow service unavailable")
     return {"status": "ready"}
 
 

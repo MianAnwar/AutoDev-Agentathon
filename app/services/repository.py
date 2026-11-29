@@ -1,7 +1,9 @@
 import asyncio
+import io
 import os
 import shlex
 import shutil
+import tarfile
 import time
 from pathlib import Path
 from typing import Any
@@ -104,6 +106,20 @@ async def clone_repository(run_id: str, repo_url: str, commit: str | None = None
     if len(actual_commit) != 40:
         raise RepositoryError("Git returned an invalid source commit")
     return {"workspace": str(workspace), "source_commit": actual_commit, "default_branch": branch}
+
+
+async def ensure_workspace(run_id: str, repo_url: str, pinned_commit: str) -> Path:
+    """Rehydrate an ephemeral worker checkout from the run's immutable source commit."""
+    workspace = workspace_for(run_id)
+    if workspace.is_dir():
+        try:
+            current_commit = await _run_git(["rev-parse", "HEAD"], cwd=workspace)
+        except (RepositoryError, OSError):
+            current_commit = ""
+        if current_commit == pinned_commit:
+            return workspace
+    await clone_repository(run_id, repo_url, pinned_commit)
+    return workspace
 
 
 def _tracked_paths(workspace: Path) -> list[str]:
@@ -267,6 +283,9 @@ async def verify_in_sandbox(run_id: str) -> str:
         )
     else:
         sandbox_command = settings.sandbox_command
+    if settings.sandbox_backend == "vercel":
+        return await _verify_in_vercel_sandbox(workspace, sandbox_command)
+
     command = [
         "docker",
         "run",
@@ -332,3 +351,98 @@ async def verify_in_sandbox(run_id: str) -> str:
     if process.returncode:
         raise RepositoryError(f"Sandbox verification failed (exit {process.returncode}):\n{output}")
     return output or "Sandbox verification completed without output."
+
+
+def _verification_archive(workspace: Path) -> bytes:
+    root = workspace.resolve()
+    skipped_directories = {".git", "node_modules", "vendor", "dist", "build", ".venv", "venv", "__pycache__"}
+    max_source_bytes = 75 * 1024 * 1024
+    max_archive_bytes = 50 * 1024 * 1024
+    total_source_bytes = 0
+    archive_buffer = io.BytesIO()
+    with tarfile.open(fileobj=archive_buffer, mode="w:gz") as archive:
+        for directory, dirnames, filenames in os.walk(root, followlinks=False):
+            current = Path(directory)
+            dirnames[:] = [
+                name for name in dirnames
+                if name not in skipped_directories and not (current / name).is_symlink()
+            ]
+            for filename in filenames:
+                path = current / filename
+                if path.is_symlink() or not path.is_file():
+                    continue
+                resolved = path.resolve()
+                if not resolved.is_relative_to(root):
+                    raise RepositoryError("Repository file escaped the sandbox staging root")
+                size = path.stat().st_size
+                total_source_bytes += size
+                if total_source_bytes > max_source_bytes:
+                    raise RepositoryError("Repository exceeds the 75 MB Vercel Sandbox staging limit")
+                relative = path.relative_to(root).as_posix()
+                archive.add(path, arcname=relative, recursive=False)
+    result = archive_buffer.getvalue()
+    if len(result) > max_archive_bytes:
+        raise RepositoryError("Compressed repository exceeds the 50 MB Vercel Sandbox staging limit")
+    return result
+
+
+def _process_output(value: bytes | str | None) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return str(value)
+
+
+async def _verify_in_vercel_sandbox(workspace: Path, sandbox_command: str) -> str:
+    """Run the trusted verification command in a fresh, network-denied microVM."""
+    from datetime import timedelta
+
+    from vercel import sandbox
+    from vercel.api import session
+    from vercel.sandbox import NetworkPolicy, SandboxResources
+
+    settings = get_settings()
+    archive = await asyncio.to_thread(_verification_archive, workspace)
+    execution_seconds = settings.sandbox_timeout_seconds
+    session_limit = timedelta(seconds=execution_seconds + 30)
+    image = settings.vercel_sandbox_image
+    sandbox_options = {
+        "persistent": False,
+        "network_policy": NetworkPolicy.deny_all(),
+        "execution_time_limit": session_limit,
+        "resources": SandboxResources(vcpus=2, memory=4096),
+    }
+    if image:
+        sandbox_options["image"] = image
+
+    async with session():
+        async with sandbox.create_sandbox(**sandbox_options) as box:
+            await box.run_process("mkdir", ["-p", "/workspace"], capture_output=True)
+            unpack = await box.run_process(
+                "tar",
+                ["-xzf", "-", "-C", "/workspace"],
+                input=archive,
+                capture_output=True,
+                kill_after=60,
+            )
+            if unpack.returncode:
+                detail = (_process_output(unpack.stdout) + _process_output(unpack.stderr))[-2000:]
+                raise RepositoryError(f"Could not stage repository in Vercel Sandbox: {detail}")
+
+            # Cap the output stream in the microVM before it reaches the SDK.
+            bounded_command = f"ulimit -f 128; set -o pipefail; {{ {sandbox_command}; }} 2>&1 | head -c 20000"
+            result = await box.run_process(
+                "/bin/bash",
+                ["-lc", bounded_command],
+                cwd="/workspace",
+                capture_output=True,
+                kill_after=execution_seconds,
+            )
+
+    output = (_process_output(result.stdout) + _process_output(result.stderr))[-20_000:]
+    if result.returncode:
+        raise RepositoryError(
+            f"Vercel Sandbox verification failed (exit {result.returncode}):\n{output}"
+        )
+    return output or "Vercel Sandbox verification completed without output."

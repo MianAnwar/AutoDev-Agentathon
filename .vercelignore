@@ -1,0 +1,12 @@
+.env
+.env.*
+*.pem
+.git/
+.venv/
+var/
+docker/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/

@@ -2,7 +2,7 @@
 
 Patchwork accepts a public GitHub repository URL and a bug or feature request, investigates it with separate agent stages, waits for a reviewer, then implements, verifies, and opens a draft pull request.
 
-The existing [`index.html`](./index.html) is a standalone UI simulator. This Python service is the first backend implementation; it does not currently serve that HTML file.
+The standalone UI simulator is included at [`index.html`](./index.html) and copied to [`public/index.html`](./public/index.html) for Vercel's static CDN. It remains a simulator and does not call the live API.
 
 ## Workflow placement
 
@@ -29,7 +29,7 @@ Requirements: Python 3.12+, Git, Docker, and the [Temporal CLI](https://docs.tem
 ```sh
 python -m venv .venv
 source .venv/bin/activate
-pip install -e .
+pip install -e '.[worker,local]'
 cp .env.api.example .env.api
 cp .env.worker.example .env.worker
 cp .env.sandbox.example .env.sandbox
@@ -80,15 +80,53 @@ curl -X POST "http://localhost:8000/v1/runs/$RUN_ID/approval" \
 
 ## Configuration and production notes
 
-- `LITELLM_BASE_URL` is the LiteLLM OpenAI-compatible `/v1` base. `LITELLM_API_KEY` stays on the general worker and is never sent to repository code or the sandbox. Use separate model aliases and LiteLLM key/team budgets for scout, reasoning, and coding usage.
+- `LITELLM_BASE_URL` is the LiteLLM OpenAI-compatible `/v1` base. Only worker code uses `LITELLM_API_KEY`; it is never sent to repository code or the sandbox. On Vercel, project environment variables are available to both the Function and Daemon, so use encrypted project secrets and keep application code paths least-privileged. Use separate model aliases and LiteLLM key/team budgets for scout, reasoning, and coding usage.
 - For Temporal Cloud or a secured Temporal cluster, configure `TEMPORAL_API_KEY` or the mTLS certificate paths and TLS settings in each process-specific environment. The SDK supports API-key and mTLS client connections. [Temporal client connection options](https://docs.temporal.io/develop/python/client/temporal-client)
 - The GitHub App must be installed on the submitted repo. The publisher creates a short-lived installation token, commits approved text changes through GitHub's Git database API, and opens a **draft** PR. Public read access alone is not enough to write a PR.
 - The database stores run state and event metadata. Set `ARTIFACT_BACKEND=s3` with an S3 bucket before horizontally scaling; local artifact storage is for one-machine development. Configure bucket lifecycle retention and restricted run-scoped access.
 - Set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to an OTLP/HTTP collector endpoint to export API and worker spans. Run events remain queryable from the API and can be shipped to a log backend separately.
-- Deploy the API, general workers, and sandbox workers separately. Production configuration requires Postgres, S3-compatible artifact storage, a digest-pinned sandbox image, and a hardened runtime. Keep the sandbox pool on restricted nodes with no model/GitHub secrets; use gVisor/Kata or an equivalent runtime (`SANDBOX_RUNTIME`). Put resource quotas and concurrency limits around each tenant and repository.
+- For non-Vercel deployments, run the API, general workers, and sandbox workers separately. Production configuration requires Postgres and shared S3-compatible artifact storage. Keep untrusted repository execution in an isolated sandbox with no model or GitHub credentials. Put resource quotas and concurrency limits around each tenant and repository.
 - The included bearer-token roles are a starter authentication boundary, not a multi-tenant identity system. Before production exposure, replace them with OIDC/JWT principals and enforce tenant/repository authorization on every read, approval, and cancellation. Require reviewers to be distinct from requesters. Protect Temporal and the database with TLS, private networking, backup, and retention policies.
 - Add an evaluation suite and integration tests before deploying. This initial implementation has not been wired to a live LiteLLM gateway, Temporal service, or GitHub App.
 
+## Deploy API and workers on Vercel
+
+The FastAPI API runs as a Vercel Python Function (`pyproject.toml` points to `app.api:app`). The Temporal dispatcher and workflow worker run as the `patchwork-worker` Vercel Daemon configured in [`vercel.toml`](./vercel.toml). The worker uses Vercel Sandbox microVMs for repository verification, and each agent stage can reconstruct its checkout from the pinned Git commit and durable artifacts after a daemon restart. The human plan approval remains a persisted Temporal signal delivered through the database outbox.
+
+The deployment still needs managed services for PostgreSQL, Temporal Cloud, and S3-compatible artifact storage. The API writes the run and outbox record together; the daemon starts the Temporal workflow and delivers approvals, cancellations, and stage work. Keep `SANDBOX_BACKEND=vercel` and set `SANDBOX_TASK_QUEUE` to the same value as `TEMPORAL_TASK_QUEUE` so the daemon handles verification on the same worker queue. The Vercel Sandbox SDK starts a fresh microVM with network access denied, bounded CPU/memory/time, and bounded verification logs. For repositories that need additional test dependencies, build a trusted custom Vercel Sandbox image and set `VERCEL_SANDBOX_IMAGE`; do not install dependencies from an unreviewed repository during a run.
+
+Link this repository to a Vercel project and deploy to production (Daemons are currently production-only):
+
+```sh
+npm install --global vercel
+vercel link
+```
+
+Set these Vercel project environment variables for Production:
+
+- `APP_ENV=production`
+- `DATABASE_URL` using the provider's pooled PostgreSQL endpoint and the `postgresql+asyncpg://` SQLAlchemy scheme
+- `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_API_KEY`, and `TEMPORAL_TLS=true` for Temporal Cloud
+- `TEMPORAL_TASK_QUEUE=patchwork-repo-runs` and `SANDBOX_TASK_QUEUE=patchwork-repo-runs`
+- `SANDBOX_BACKEND=vercel` and `SANDBOX_COMMAND` (for example, a trusted `pytest -q` command when the image includes the project dependencies)
+- `API_BEARER_TOKEN` and a different `APPROVAL_BEARER_TOKEN`, each at least 32 characters
+- `ARTIFACT_BACKEND=s3`, `ARTIFACT_S3_BUCKET`, `ARTIFACT_S3_PREFIX`, and the S3-compatible credentials/endpoint settings required by `boto3`
+- `LITELLM_BASE_URL`, `LITELLM_API_KEY`, and the three model aliases
+- `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`
+
+Do not set `PATCHWORK_PROCESS_ROLE` in the project environment. The worker image sets it to `worker`; the Function defaults to `api`. Vercel project environment variables are visible to both the Function and Daemon, so keep all credentials in Vercel's encrypted environment settings and never pass them into a Sandbox or repository process. Sandbox credentials use Vercel's Daemon OIDC identity. Install the GitHub App on each target repository with **Contents: read/write** and **Pull requests: read/write** permissions.
+
+Run the first database migration once, using the production database URL from your secret manager, then deploy:
+
+```sh
+PATCHWORK_SETTINGS_FILE=.env.production alembic upgrade head
+vercel deploy --prod
+```
+
+`/health/ready` checks the API database. It does not require an API-to-Temporal connection because workflow dispatch belongs to the daemon. Check Vercel Function and Daemon logs, the run event stream, Temporal visibility, and the S3 artifacts for an end-to-end run. The SSE connection is bounded by the Function duration; clients should reconnect with `Last-Event-ID` or poll `GET /v1/runs/{id}`. Start with a public repository whose test dependencies are available in the configured trusted Sandbox image. Do not use SQLite or local artifact storage in Vercel because function and daemon filesystems are ephemeral.
+
+Vercel Daemons are currently in public beta and run only in production; one `iad1` instance is configured as a safe starting point. Scale its instance count after configuring Temporal worker capacity and database/S3 quotas. Temporal Cloud, PostgreSQL, S3-compatible storage, LiteLLM, and the GitHub App remain external integrations.
+
 ## Current boundary
 
-The service has real API, workflow, persistence, agent-call, sandbox, and GitHub App code paths. It still needs deployment-specific authentication, model aliases, the GitHub App installation, a trusted sandbox image with the repository's test toolchain, and production infrastructure configuration. Until those are set, runs will stop safely at the corresponding integration stage and will not publish an unverified patch.
+The service has real API, Temporal workflow, persistence, agent-call, sandbox, and GitHub App code paths. A live Vercel deployment still needs an authenticated Vercel project, production environment variables, the database migration, the installed GitHub App, and connected Temporal/LiteLLM/S3 services. Until those are configured, runs stop at the integration stage that is missing and do not publish an unverified patch.

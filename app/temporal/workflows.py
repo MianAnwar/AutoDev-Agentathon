@@ -169,8 +169,8 @@ class RepositoryChangeWorkflow:
             verification = await workflow.execute_activity(
                 activities.verify_patch,
                 run_id,
-                start_to_close_timeout=timedelta(minutes=8),
-                heartbeat_timeout=timedelta(minutes=6),
+                start_to_close_timeout=timedelta(minutes=15),
+                heartbeat_timeout=timedelta(minutes=12),
                 task_queue=sandbox_task_queue,
                 schedule_to_start_timeout=timedelta(minutes=5),
                 retry_policy=retry,

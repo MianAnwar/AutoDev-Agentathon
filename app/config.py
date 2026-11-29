@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     github_api_url: str = "https://api.github.com"
 
     sandbox_image: str = "patchwork-python-sandbox:latest"
+    sandbox_backend: str = "docker"
+    vercel_sandbox_image: str | None = None
     sandbox_runtime: str | None = None
     sandbox_command: str = "python-ast"
     sandbox_timeout_seconds: int = Field(default=300, ge=10, le=300)
@@ -73,6 +75,8 @@ class Settings(BaseSettings):
             raise ValueError("PATCHWORK_PROCESS_ROLE must be api, worker, or sandbox")
         if self.artifact_backend not in {"local", "s3"}:
             raise ValueError("ARTIFACT_BACKEND must be 'local' or 's3'")
+        if self.sandbox_backend not in {"docker", "vercel"}:
+            raise ValueError("SANDBOX_BACKEND must be 'docker' or 'vercel'")
         if self.artifact_backend == "s3" and not self.artifact_s3_bucket:
             raise ValueError("ARTIFACT_S3_BUCKET is required when ARTIFACT_BACKEND=s3")
         if self.app_env == "production":
@@ -82,13 +86,13 @@ class Settings(BaseSettings):
                 raise ValueError("Production deployments require shared S3-compatible artifact storage")
         if bool(self.temporal_client_cert_path) != bool(self.temporal_client_private_key_path):
             raise ValueError("Temporal mTLS requires both client certificate and private key paths")
-        if self.app_env == "production" and not (
+        if self.app_env == "production" and self.process_role in {"worker", "sandbox"} and not (
             self.temporal_tls
             or self.temporal_api_key
             or self.temporal_client_cert_path
             or self.temporal_server_root_ca_path
         ):
-            raise ValueError("Production Temporal connections must enable TLS or use authenticated TLS")
+            raise ValueError("Production workers must connect to Temporal over authenticated TLS")
         if self.app_env == "production" and self.process_role == "api" and not self.api_bearer_token:
             raise ValueError("API_BEARER_TOKEN is required in production")
         if self.app_env == "production" and self.process_role == "api" and not self.approval_bearer_token:
@@ -104,12 +108,13 @@ class Settings(BaseSettings):
             if not self.github_app_id or not self.github_app_private_key:
                 raise ValueError("GitHub App credentials are required on the production agent worker")
         if self.app_env == "production" and self.process_role == "sandbox":
-            if not self.sandbox_runtime:
-                raise ValueError("SANDBOX_RUNTIME must name a hardened container runtime in production")
-            if self.sandbox_command == "python-ast":
-                raise ValueError("Production sandbox workers require a configured verification command")
-            if "@sha256:" not in self.sandbox_image:
-                raise ValueError("Production SANDBOX_IMAGE must be pinned by digest")
+            if self.sandbox_backend == "docker":
+                if not self.sandbox_runtime:
+                    raise ValueError("SANDBOX_RUNTIME must name a hardened container runtime in production")
+                if self.sandbox_command == "python-ast":
+                    raise ValueError("Production sandbox workers require a configured verification command")
+                if "@sha256:" not in self.sandbox_image:
+                    raise ValueError("Production SANDBOX_IMAGE must be pinned by digest")
         if self.process_role == "api" and self.approval_require_separation and self.api_bearer_token and self.approval_bearer_token:
             if secrets.compare_digest(
                 self.api_bearer_token.get_secret_value(), self.approval_bearer_token.get_secret_value()

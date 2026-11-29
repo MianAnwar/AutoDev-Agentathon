@@ -22,13 +22,25 @@ dependencies = [
   "pydantic-settings>=2.6,<3",
   "pyjwt[crypto]>=2.10,<3",
   "sqlalchemy[asyncio]>=2.0.36,<3",
+]
+
+[project.optional-dependencies]
+worker = [
   "temporalio>=1.8,<2",
+]
+local = [
   "uvicorn[standard]>=0.32,<1",
+]
+vercel-sandbox = [
+  "vercel-sandbox>=1.0,<2",
 ]
 
 [project.scripts]
 patchwork-worker = "app.worker:main"
 patchwork-sandbox-worker = "app.sandbox_worker:main"
+
+[tool.vercel]
+entrypoint = "app.api:app"
 
 [tool.hatch.build.targets.wheel]
 packages = ["app"]

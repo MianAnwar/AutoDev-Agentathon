@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -25,6 +26,7 @@ from app.services.repository import (
     apply_patch,
     clone_repository,
     delete_workspace,
+    ensure_workspace,
     repository_index,
     selected_file_context,
     verify_in_sandbox,
@@ -102,6 +104,15 @@ def select_artifact(run_id: str, name: str):
     return select(Artifact).where(Artifact.run_id == run_id, Artifact.name == name)
 
 
+async def _ensure_run_workspace(run_id: str) -> Path:
+    async with SessionFactory() as session:
+        run = await session.get(Run, run_id)
+        if run is None or not run.source_commit:
+            raise ValueError("Pinned repository metadata is missing")
+        repo_url, source_commit = run.repo_url, run.source_commit
+    return await ensure_workspace(run_id, repo_url, source_commit)
+
+
 async def _artifact_content(run_id: str, name: str) -> str:
     async with SessionFactory() as session:
         artifact = await session.scalar(select_artifact(run_id, name))
@@ -166,6 +177,7 @@ async def scout_repository(run_id: str) -> dict[str, Any]:
         if run is None:
             raise ValueError("Run record was not found")
         task, request_type = run.request_text, run.request_type
+    await _ensure_run_workspace(run_id)
     paths = repository_index(run_id)
     scout, usage = await repo_scout_agent.run(task, request_type, paths)
     scout_data = scout.model_dump(mode="json")
@@ -190,6 +202,7 @@ async def diagnose_request(run_id: str, scout_data: dict[str, Any]) -> dict[str,
         if run is None:
             raise ValueError("Run record was not found")
         task, request_type = run.request_text, run.request_type
+    await _ensure_run_workspace(run_id)
     scout = ScoutResult.model_validate(scout_data)
     context = selected_file_context(run_id, scout.relevant_paths)
     diagnosis, usage = await diagnostician_agent.run(task, request_type, scout, context)
@@ -230,6 +243,7 @@ async def create_plan(
     if existing_plan_hash:
         existing_plan = json.loads(await _artifact_content(run_id, f"plan-v{revision}.json"))
         return {"plan": existing_plan, "plan_hash": existing_plan_hash, "revision": revision}
+    await _ensure_run_workspace(run_id)
     scout = ScoutResult.model_validate(scout_data)
     diagnosis = DiagnosisResult.model_validate(diagnosis_data)
     previous = PlanResult.model_validate(previous_plan_data) if previous_plan_data else None
@@ -307,6 +321,7 @@ async def implement_plan(
         if run is None:
             raise ValueError("Run record was not found")
         task = run.request_text
+    await _ensure_run_workspace(run_id)
     scout = ScoutResult.model_validate(scout_data)
     diagnosis = DiagnosisResult.model_validate(diagnosis_data)
     plan = PlanResult.model_validate(plan_data)
@@ -349,6 +364,15 @@ async def implement_plan(
 @traced_activity
 async def verify_patch(run_id: str) -> dict[str, str]:
     activity.heartbeat("running isolated verification")
+    await _ensure_run_workspace(run_id)
+    async with SessionFactory() as session:
+        run = await session.get(Run, run_id)
+        if run is None:
+            raise ValueError("Run record was not found")
+        plan_revision = run.plan_revision
+    plan_data = json.loads(await _artifact_content(run_id, f"plan-v{plan_revision}.json"))
+    patch = await _artifact_content(run_id, "patch.diff")
+    await apply_patch(run_id, patch, [change["path"] for change in plan_data.get("changes", [])])
     output = await verify_in_sandbox(run_id)
     digest = hashlib.sha256(output.encode()).hexdigest()
     await _put_artifact(run_id, "verification.txt", output, stage="verification")
@@ -380,6 +404,9 @@ async def publish_pull_request(
         repo_slug = run.repo_slug
         source_commit = run.source_commit
         default_branch = run.default_branch
+    await _ensure_run_workspace(run_id)
+    patch = await _artifact_content(run_id, "patch.diff")
+    await apply_patch(run_id, patch, [change["path"] for change in plan_data.get("changes", [])])
     activity.heartbeat("publishing verified patch through GitHub App")
     result = await github_app.create_pull_request(
         run_id=run_id,

@@ -1,0 +1,11 @@
+#:schema https://openapi.vercel.sh/vercel.json
+
+[daemons.patchwork-worker]
+root = "."
+entrypoint = "vercel-worker/Dockerfile"
+instances = { iad1 = 1 }
+terminationGracePeriodSeconds = 60
+livenessProbe.httpGet = { port = 1234, path = "/health" }
+livenessProbe.initialDelaySeconds = 30
+livenessProbe.periodSeconds = 30
+livenessProbe.timeoutSeconds = 2
