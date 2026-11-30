@@ -53,14 +53,14 @@
 
     <section class="card activity">
       <h2>Live workflow activity</h2>
-      <div id="workingPanel" class="working-panel hidden" role="status" aria-live="polite" aria-atomic="false">
+      <div id="workingPanel" class="working-panel hidden">
         <div class="working-main">
           <div id="workingAgent" class="working-agent" aria-hidden="true"></div>
           <div class="working-copy">
-            <div class="working-heading"><strong id="workingTitle" class="working-title">Agent is getting started</strong><span id="workingTime" class="working-time">00:00</span></div>
-            <p id="workingMessage" class="working-message">Connecting to GitHub and preparing the workflow.</p>
+            <div class="working-heading"><strong id="workingTitle" class="working-title" aria-live="polite">Agent is getting started</strong><span id="workingTime" class="working-time" aria-live="off">00:00</span></div>
+            <p id="workingMessage" class="working-message" aria-live="polite">Connecting to GitHub and preparing the workflow.</p>
             <div class="working-track" aria-hidden="true"><div id="workingFill" class="working-fill"></div></div>
-            <div class="working-meta"><span id="workingStep">Preparing workflow</span><span>Live updates</span></div>
+            <div class="working-meta"><span id="workingStep" aria-live="polite">Preparing workflow</span><span>Live updates</span></div>
           </div>
         </div>
         <p id="workingHint" class="working-hint"><span class="working-dot" aria-hidden="true"></span><span>You can review the plan as soon as the investigation finishes.</span></p>
@@ -127,6 +127,8 @@
     waitStartedAt = Date.now();
     $('workingPanel').className = 'working-panel is-running';
     $('workingAgent').innerHTML = agentIcon;
+    if (mode === 'approval') $('approveButton').textContent = 'Agent is working…';
+    else $('startButton').textContent = 'Agents are working…';
     $('workingTitle').textContent = 'Agent is getting started';
     $('workingMessage').textContent = mode === 'approval'
       ? 'Preparing the approved changes and checking out the pinned commit.'
@@ -213,6 +215,16 @@
       if (!data.length) return;
       const payload = JSON.parse(data.join('\n'));
       if (event === 'result' || event === 'error') terminalEventSeen = true;
+      if (event === 'result') {
+        const isPullRequest = Boolean(payload.pull_request_url);
+        if (isPullRequest) $('approveButton').textContent = 'Draft PR created';
+        else if (payload.status === 'awaiting_approval') $('startButton').textContent = 'Investigate and propose';
+        finishWait(
+          isPullRequest ? 'Draft PR is ready' : 'Plan ready for review',
+          isPullRequest ? 'The workflow finished successfully. Your draft pull request is ready.' : 'The investigation is complete. Review the plan when you’re ready.',
+          'complete'
+        );
+      }
       if (event === 'error') {
         appendEvent({
           stage: payload.stage || 'workflow',
@@ -238,14 +250,113 @@
       throw error;
     }
   }
-  $('startForm').addEventListener('submit', () => eventRows.clear(), {capture: true});
   function showBullets(id, entries){$(id).replaceChildren();for(const value of entries||[]){const li=document.createElement('li');li.textContent=value;$(id).append(li)}}
   function showPlan(data){currentRun=data;$('runMeta').textContent=`Run ${data.run_id} · ${data.repo_slug} · source ${data.source_commit}`;$('diagnosis').textContent=data.diagnosis.root_cause;$('confidence').textContent=`Diagnosis confidence ${(data.diagnosis.confidence*100).toFixed(0)}%`;$('changes').replaceChildren();for(const change of data.plan.changes){const row=document.createElement('div');row.className='change';const code=document.createElement('code');code.textContent=`${change.action} ${change.path}`;const why=document.createElement('p');why.textContent=change.rationale;row.append(code,why);$('changes').append(row)}showBullets('testPlan',data.plan.test_plan);showBullets('risks',data.plan.risks);$('planCard').classList.remove('hidden');$('approveButton').disabled=false;$('changesButton').disabled=false;$('approvalError').textContent='';$('usage').textContent=`Planning tokens · ${data.usage.total_tokens} total · ${data.usage.prompt_tokens} prompt · ${data.usage.completion_tokens} completion`}
   async function loadRepositories(){const select=$('repo');try{const response=await fetch('/api/repositories');let body={};try{body=await response.json()}catch{}if(!response.ok)throw new Error(body.detail||`GitHub request failed (${response.status})`);const repos=body.repositories||[];select.replaceChildren();if(!repos.length){select.add(new Option('No eligible repositories found',''));select.disabled=true;$('repoHint').textContent='Install the GitHub App on your personal account and select at least one public repository.';return}for(const repository of repos){const option=new Option(repository.full_name,repository.repo_url);option.title=repository.description||repository.full_name;select.add(option)}select.disabled=false;$('startButton').disabled=false;$('repoHint').textContent=`Showing ${repos.length} public repositories accessible to this GitHub App.`}catch(error){select.replaceChildren(new Option('Could not load repositories',''));select.disabled=true;$('repoHint').textContent=error.message}}
   loadRepositories();
-  async function sendApproval(decision){if(!currentRun)return;if(decision==='approve')$('approveButton').disabled=true;$('changesButton').disabled=true;$('approvalError').textContent='';try{const response=await fetch(`/api/runs/${encodeURIComponent(currentRun.run_id)}/approval`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision,plan_hash:currentRun.plan_hash,notes:decision==='request_changes'?'Please revise the plan before implementation.':null})});let result=null;await readStream(response,(event,data)=>{if(event==='progress')appendEvent(data);else if(event==='result')result=data;else if(event==='error')throw new Error(data.message||'Workflow failed')});if(!result)throw new Error('Workflow ended without a result. Check the server logs.');if(result.status==='changes_requested'){currentRun=null;$('planCard').classList.add('hidden');$('startButton').disabled=false;return}if(result.pull_request_url){$('prResult').replaceChildren();const box=document.createElement('div');box.className='pr';const strong=document.createElement('strong');strong.textContent='Draft pull request created';const link=document.createElement('a');link.href=result.pull_request_url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=result.pull_request_url;const info=document.createElement('div');info.className='meta';info.textContent=`Branch ${result.branch} · commit ${result.commit}`;box.append(strong,document.createElement('br'),link,info);$('prResult').append(box);$('verification').textContent=result.verification;$('patch').textContent=result.patch;$('prCard').classList.remove('hidden');$('usage').textContent=`Run tokens · ${result.usage.total_tokens} total · ${result.usage.prompt_tokens} prompt · ${result.usage.completion_tokens} completion`;$('prCard').scrollIntoView({behavior:'smooth',block:'start'});$('approveButton').disabled=true;$('changesButton').disabled=true;$('startButton').disabled=false;currentRun=null}}catch(error){$('approvalError').textContent=error.message;$('approveButton').disabled=false;$('changesButton').disabled=false;$('startButton').disabled=false}}
-  $('startForm').addEventListener('submit',async(event)=>{event.preventDefault();$('startError').textContent='';$('planCard').classList.add('hidden');$('prCard').classList.add('hidden');$('eventList').replaceChildren();$('startButton').disabled=true;try{const response=await fetch('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repo_url:$('repo').value.trim(),request:$('request').value.trim(),request_type:$('kind').value})});let result=null;await readStream(response,(event,data)=>{if(event==='progress')appendEvent(data);else if(event==='result')result=data;else if(event==='error')throw new Error(data.message||'Workflow failed')});if(!result)throw new Error('Workflow ended without a plan. Check the server logs.');showPlan(result);$('planCard').scrollIntoView({behavior:'smooth',block:'start'})}catch(error){$('startError').textContent=error.message;$('startButton').disabled=false}});
-  $('approveButton').addEventListener('click',()=>sendApproval('approve'));
+  async function sendApproval(decision) {
+    if (!currentRun) return;
+    if (decision === 'approve') $('approveButton').disabled = true;
+    $('changesButton').disabled = true;
+    $('approvalError').textContent = '';
+    try {
+      const response = await fetch(`/api/runs/${encodeURIComponent(currentRun.run_id)}/approval`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          decision,
+          plan_hash: currentRun.plan_hash,
+          notes: decision === 'request_changes' ? 'Please revise the plan before implementation.' : null
+        })
+      });
+      let result = null;
+      await readStream(response, (event, data) => {
+        if (event === 'progress') appendEvent(data);
+        else if (event === 'result') result = data;
+        else if (event === 'error') throw new Error(data.message || 'Workflow failed');
+      });
+      if (!result) throw new Error('Workflow ended without a result. Check the server logs.');
+      if (result.status === 'changes_requested') {
+        currentRun = null;
+        $('planCard').classList.add('hidden');
+        $('startButton').disabled = false;
+        return;
+      }
+      if (result.pull_request_url) {
+        $('prResult').replaceChildren();
+        const box = document.createElement('div');
+        box.className = 'pr';
+        const strong = document.createElement('strong');
+        strong.textContent = 'Draft pull request created';
+        const link = document.createElement('a');
+        link.href = result.pull_request_url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = result.pull_request_url;
+        const info = document.createElement('div');
+        info.className = 'meta';
+        info.textContent = `Branch ${result.branch} · commit ${result.commit}`;
+        box.append(strong, document.createElement('br'), link, info);
+        $('prResult').append(box);
+        $('verification').textContent = result.verification;
+        $('patch').textContent = result.patch;
+        $('prCard').classList.remove('hidden');
+        $('usage').textContent = `Run tokens · ${result.usage.total_tokens} total · ${result.usage.prompt_tokens} prompt · ${result.usage.completion_tokens} completion`;
+        $('prCard').scrollIntoView({behavior: 'smooth', block: 'start'});
+        $('approveButton').disabled = true;
+        $('changesButton').disabled = true;
+        $('startButton').disabled = false;
+        currentRun = null;
+      }
+    } catch (error) {
+      $('approvalError').textContent = error.message;
+      finishWait('Workflow stopped', error.message, 'failed');
+      $('approveButton').textContent = 'Approve and create draft PR';
+      $('approveButton').disabled = false;
+      $('changesButton').disabled = false;
+      $('startButton').disabled = false;
+    }
+  }
+  $('startForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    $('startError').textContent = '';
+    $('planCard').classList.add('hidden');
+    $('prCard').classList.add('hidden');
+    $('eventList').replaceChildren();
+    $('usage').textContent = '';
+    eventRows.clear();
+    $('startButton').disabled = true;
+    startWait('planning');
+    try {
+      const response = await fetch('/api/runs', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          repo_url: $('repo').value.trim(),
+          request: $('request').value.trim(),
+          request_type: $('kind').value
+        })
+      });
+      let result = null;
+      await readStream(response, (event, data) => {
+        if (event === 'progress') appendEvent(data);
+        else if (event === 'result') result = data;
+        else if (event === 'error') throw new Error(data.message || 'Workflow failed');
+      });
+      if (!result) throw new Error('Workflow ended without a plan. Check the server logs.');
+      showPlan(result);
+      $('planCard').scrollIntoView({behavior: 'smooth', block: 'start'});
+    } catch (error) {
+      $('startError').textContent = error.message;
+      finishWait('Workflow stopped', error.message, 'failed');
+      $('startButton').textContent = 'Investigate and propose';
+      $('startButton').disabled = false;
+    }
+  });
+  $('approveButton').addEventListener('click', () => {
+    startWait('approval');
+    sendApproval('approve');
+  });
   $('changesButton').addEventListener('click',()=>sendApproval('request_changes'));
 </script>
 </body>
