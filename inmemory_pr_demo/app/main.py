@@ -1024,4 +1024,6 @@ async def liveness() -> dict[str, str]:
     return {"status": "live"}
 
 
-app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent.parent / "public", html=True), name="static")
+STATIC_DIR = Path(__file__).resolve().parent.parent / "public"
+if STATIC_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
