@@ -7,7 +7,7 @@ The only external integrations are the configured LiteLLM-compatible endpoint an
 ## What the demo does
 
 1. The presenter selects one of the first ten public repositories available to the personal GitHub App installation, then submits a bug, feature, investigation, or refactor request.
-2. FastAPI resolves and pins a source commit, checks out a bounded list of files, and streams stage progress to the page.
+2. FastAPI resolves and pins a source commit, downloads a bounded GitHub archive for that commit, and streams stage progress to the page.
 3. Separate Repo Scout, Diagnostician, and Planner calls select evidence, explain a diagnosis, and propose a bounded file plan.
 4. The page shows the diagnosis, paths, risks, and verification plan. Implementation pauses until the presenter explicitly approves or requests changes.
 5. After approval, an Implementer call proposes a unified diff limited to the approved paths. The service applies the patch and checks its boundaries and supported syntax. It never runs repository code or test commands.
@@ -18,7 +18,6 @@ Each stage is an independent LiteLLM request, and progress is delivered with Ser
 ## Prerequisites
 
 - Python 3.12 or newer
-- Git installed on the host
 - A LiteLLM-compatible OpenAI API endpoint, API key, and three model aliases
 - A GitHub App installed on your personal account with access to the repositories you want in the picker
 
@@ -61,7 +60,7 @@ Open [http://127.0.0.1:8000](http://127.0.0.1:8000), select a repository from th
 - This project is designed for a local or single persistent-process demo host. A serverless host may route approval to a different process; supporting that reliably would require shared state or a stateless signed approval package.
 - The demo API has no authentication because it is intended for localhost and one presenter. Bind to `127.0.0.1` as shown; do not expose it to a public or shared network without adding authentication.
 - Repository contents are treated as untrusted input. Selected text is sent to the configured LiteLLM endpoint; repository code is never executed.
-- The demo checks Python, JSON, and TOML syntax for changed files and runs `git diff --check`. It does not run the repository's tests, install dependencies, or build the project.
+- The demo checks patch paths, rejects trailing whitespace in added lines, and checks Python, JSON, and TOML syntax for changed files. It does not require a system Git executable, run repository tests, install dependencies, or build the project.
 - Only text unified diffs are supported. The plan is bounded to eight files; generated patches are limited to 500 KB and changed files to 1 MB each.
 - Changes to Git metadata, secrets, CI, and workflow configuration are rejected. The presenter should still inspect the plan and resulting draft PR.
 - Progress and aggregate LiteLLM token usage are visible in the page. Server logs include run IDs, stage failures, and integration status codes, but not prompt contents or credentials. Artifacts are not persisted.

@@ -4,12 +4,14 @@ import ast
 import asyncio
 import base64
 import hashlib
+import io
 import json
 import logging
 import os
 import re
 import shutil
 import stat
+import tarfile
 import tempfile
 import time
 from contextlib import asynccontextmanager
@@ -34,6 +36,9 @@ logger = logging.getLogger("inmemory_pr_demo")
 MAX_FILES = 300
 MAX_CONTEXT_CHARS = 80_000
 MAX_PATCH_BYTES = 500_000
+MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
+MAX_SOURCE_BYTES = 75 * 1024 * 1024
+MAX_ARCHIVE_FILES = 3_000
 RUN_TTL_SECONDS = 4 * 60 * 60
 
 
@@ -179,46 +184,78 @@ def _prune_runs() -> None:
                 ACTIVE_RUN_ID = None
 
 
-async def _run_git(args: list[str], *, cwd: Path | None = None, timeout: int = 120) -> str:
-    env = {
-        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-        "HOME": "/tmp/inmemory-pr-demo-home",
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_TERMINAL_PROMPT": "0",
-        "GIT_OPTIONAL_LOCKS": "0",
-        "GIT_LFS_SKIP_SMUDGE": "1",
-        "LANG": "C.UTF-8",
-    }
-    process = await asyncio.create_subprocess_exec(
-        "git",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "-c",
-        "protocol.ext.allow=never",
-        *args,
-        cwd=cwd,
-        env=env,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    try:
-        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=timeout)
-    except TimeoutError:
-        process.kill()
-        await process.wait()
-        raise RuntimeError("Git operation timed out") from None
-    if process.returncode:
-        raise RuntimeError("Git operation failed")
-    return stdout.decode("utf-8", "replace")
-
-
 async def _checkout_pinned(repo_url: str, commit: str, workspace: Path) -> None:
-    workspace.mkdir(parents=True, exist_ok=True)
-    await _run_git(["init", "--quiet"], cwd=workspace)
-    await _run_git(["remote", "add", "origin", repo_url], cwd=workspace)
-    await _run_git(["fetch", "--quiet", "--depth=1", "origin", commit], cwd=workspace, timeout=180)
-    await _run_git(["checkout", "--quiet", "--detach", "FETCH_HEAD"], cwd=workspace)
+    parsed = urlparse(repo_url)
+    parts = parsed.path.strip("/").removesuffix(".git").split("/")
+    if len(parts) != 2 or not all(parts):
+        raise RuntimeError("Repository URL is not a GitHub owner/repository path")
+    owner, repository = parts
+    settings = get_settings()
+    archive_url = (
+        f"{settings.github_api_url.rstrip('/')}/repos/"
+        f"{quote(owner, safe='')}/{quote(repository, safe='')}/tarball/{quote(commit, safe='')}"
+    )
+    archive = bytearray()
+    try:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
+            async with client.stream(
+                "GET",
+                archive_url,
+                headers={"Accept": "application/vnd.github+json", "User-Agent": "InMemory-PR-Demo"},
+            ) as response:
+                response.raise_for_status()
+                async for chunk in response.aiter_bytes():
+                    if len(archive) + len(chunk) > MAX_ARCHIVE_BYTES:
+                        raise RuntimeError("Repository archive exceeds the 50 MB demo limit")
+                    archive.extend(chunk)
+    except httpx.HTTPError:
+        logger.warning("github_archive_download_failed")
+        raise RuntimeError("Could not download the pinned GitHub repository archive") from None
+    if not archive:
+        raise RuntimeError("GitHub returned an empty repository archive")
+    await asyncio.to_thread(_extract_repository_archive, bytes(archive), workspace)
+
+
+def _extract_repository_archive(archive_bytes: bytes, workspace: Path) -> None:
+    shutil.rmtree(workspace, ignore_errors=True)
+    root = workspace.resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    source_bytes = 0
+    file_count = 0
+    try:
+        with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:
+            for member in archive:
+                parts = PurePosixPath(member.name).parts
+                if len(parts) < 2:
+                    continue
+                relative_parts = parts[1:]
+                if any(part in {"", ".", ".."} for part in relative_parts):
+                    raise RuntimeError("Repository archive contains an unsafe path")
+                if member.isdir():
+                    continue
+                if not member.isfile():
+                    continue
+                source_bytes += member.size
+                file_count += 1
+                if source_bytes > MAX_SOURCE_BYTES or file_count > MAX_ARCHIVE_FILES:
+                    raise RuntimeError("Repository exceeds the demo source size or file-count limit")
+                relative = Path(*relative_parts)
+                destination = (root / relative).resolve()
+                if not destination.is_relative_to(root):
+                    raise RuntimeError("Repository archive escaped its workspace")
+                extracted = archive.extractfile(member)
+                if extracted is None:
+                    continue
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                contents = extracted.read(member.size + 1)
+                if len(contents) != member.size:
+                    raise RuntimeError("Repository archive entry size did not match its header")
+                destination.write_bytes(contents)
+                if member.mode & 0o111:
+                    destination.chmod(0o755)
+    except (tarfile.TarError, OSError) as exc:
+        shutil.rmtree(workspace, ignore_errors=True)
+        raise RuntimeError("Could not safely unpack the pinned repository snapshot") from exc
 
 
 async def _repository_snapshot(repo_slug: str) -> dict[str, str]:
@@ -536,80 +573,181 @@ async def _implement(
 
 
 async def _apply_and_verify(workspace: Path, patch: str, plan: dict[str, Any]) -> tuple[dict[str, str | None], str]:
-    patch_file = workspace.parent / f"{workspace.name}.patch"
+    if not patch or len(patch.encode("utf-8")) > MAX_PATCH_BYTES:
+        raise RuntimeError("Implementer returned an empty or oversized patch")
     expected = {entry["path"]: entry["action"] for entry in plan["changes"]}
-    try:
-        patch_file.write_text(patch, encoding="utf-8")
-        numstat = await _run_git(["apply", "--numstat", "-z", str(patch_file)], cwd=workspace)
-        patch_paths = set()
-        for entry in numstat.split("\0"):
-            if not entry:
-                continue
-            _, first_tab, remainder = entry.partition("\t")
-            _, second_tab, relative = remainder.partition("\t")
-            if not first_tab or not second_tab:
-                raise RuntimeError("Implementer patch has an invalid file summary")
-            relative = _validate_path(relative)
-            if relative not in expected:
-                raise RuntimeError("Patch touched a path outside the approved plan")
-            candidate = workspace / relative
-            if candidate.is_symlink():
-                raise RuntimeError("Patch cannot target a repository symlink")
-            parent = workspace
-            for part in PurePosixPath(relative).parts[:-1]:
-                parent = parent / part
-                if parent.is_symlink():
-                    raise RuntimeError("Patch cannot write through a repository symlink")
-            patch_paths.add(relative)
-        if not patch_paths:
-            raise RuntimeError("Implementer did not return a unified diff")
-        await _run_git(["apply", "--check", "--whitespace=error", str(patch_file)], cwd=workspace)
-        await _run_git(["apply", "--whitespace=error", str(patch_file)], cwd=workspace)
-        await _run_git(["diff", "--check"], cwd=workspace)
-        tracked_diff = await _run_git(["diff", "--name-only", "-z", "HEAD"], cwd=workspace)
-        untracked = await _run_git(["ls-files", "--others", "--exclude-standard", "-z"], cwd=workspace)
-        changed_paths = {value for value in (tracked_diff + untracked).split("\0") if value}
-        if not changed_paths or not changed_paths.issubset(expected):
-            raise RuntimeError("Patch changed files outside the approved plan")
-        changed_files: dict[str, str | None] = {}
-        verification: list[str] = []
-        for relative in sorted(changed_paths):
-            _validate_path(relative)
-            candidate = workspace / relative
-            if not candidate.resolve().is_relative_to(workspace.resolve()) or candidate.is_symlink():
-                raise RuntimeError("Patch escaped the repository workspace")
-            action = expected[relative]
-            if action == "delete":
-                if candidate.exists():
-                    raise RuntimeError("Approved deletion was not applied")
-                changed_files[relative] = None
-                continue
-            if action == "create" and not candidate.exists():
-                raise RuntimeError("Approved file creation was not applied")
-            if action == "modify" and not candidate.exists():
-                raise RuntimeError("Approved file modification was not applied")
-            if not candidate.is_file() or candidate.stat().st_size > 1_000_000:
-                raise RuntimeError(f"Changed file is not a bounded regular file: {relative}")
-            content = candidate.read_text(encoding="utf-8")
-            changed_files[relative] = content
+    lines = patch.splitlines()
+    index = 0
+    changed: dict[str, str | None] = {}
+    root = workspace.resolve()
+
+    def header_path(value: str, prefix: str) -> str | None:
+        if value == "/dev/null":
+            return None
+        if not value.startswith(prefix):
+            raise RuntimeError("Unified diff contains an invalid file path header")
+        path = value[len(prefix):]
+        if not path or "\x00" in path:
+            raise RuntimeError("Unified diff contains an invalid file path")
+        return _validate_path(path)
+
+    while index < len(lines):
+        if not lines[index].strip():
+            index += 1
+            continue
+        if lines[index].startswith("diff --git "):
+            index += 1
+            while index < len(lines) and lines[index].startswith(("index ", "new file mode ", "deleted file mode ", "--- ")):
+                if lines[index].startswith("--- "):
+                    break
+                index += 1
+        if index >= len(lines) or not lines[index].startswith("--- "):
+            raise RuntimeError("Implementer output is not a unified diff")
+        old_header = lines[index][4:].split("\t", 1)[0]
+        index += 1
+        if index >= len(lines) or not lines[index].startswith("+++ "):
+            raise RuntimeError("Unified diff is missing its new-file header")
+        new_header = lines[index][4:].split("\t", 1)[0]
+        index += 1
+
+        old_path = header_path(old_header, "a/")
+        new_path = header_path(new_header, "b/")
+        if old_path is None and new_path is None:
+            raise RuntimeError("Unified diff cannot delete and create a path at once")
+        relative = new_path or old_path
+        assert relative is not None
+        if relative not in expected or relative in changed:
+            raise RuntimeError("Patch changed a path outside the approved plan or repeated a path")
+        if old_path is not None and new_path is not None and old_path != new_path:
+            raise RuntimeError("File renames are not supported in demo mode")
+        action = expected[relative]
+        if old_path is None and action != "create":
+            raise RuntimeError("Patch creates a file that was not approved for creation")
+        if new_path is None and action != "delete":
+            raise RuntimeError("Patch deletes a file that was not approved for deletion")
+        if old_path is not None and new_path is not None and action != "modify":
+            raise RuntimeError("Patch modifies a file that was not approved for modification")
+
+        candidate = workspace / relative
+        destination = candidate.resolve()
+        if not destination.is_relative_to(root) or candidate.is_symlink():
+            raise RuntimeError("Patch path escaped the repository workspace")
+        parent = workspace
+        for part in PurePosixPath(relative).parts[:-1]:
+            parent = parent / part
+            if parent.is_symlink():
+                raise RuntimeError("Patch cannot write through a repository symlink")
+        if old_path is None:
+            if candidate.exists():
+                raise RuntimeError("Patch tried to create an existing file")
+            original: list[str] = []
+        else:
+            if not candidate.is_file():
+                raise RuntimeError("Patch target is not a regular repository file")
             try:
-                if relative.endswith(".py"):
-                    ast.parse(content, filename=relative)
-                    verification.append(f"Python syntax: {relative}")
-                elif relative.endswith(".json"):
-                    json.loads(content)
-                    verification.append(f"JSON syntax: {relative}")
-                elif relative.endswith(".toml"):
-                    tomllib.loads(content)
-                    verification.append(f"TOML syntax: {relative}")
-            except (SyntaxError, json.JSONDecodeError, tomllib.TOMLDecodeError) as exc:
-                raise RuntimeError(f"Static syntax check failed for {relative}: {exc}") from None
-        if not verification:
-            verification.append("No supported static syntax checks applied to changed files")
-        verification.append("Repository code and test commands were not executed")
-        return changed_files, "\n".join(verification)
-    finally:
-        patch_file.unlink(missing_ok=True)
+                original = candidate.read_text(encoding="utf-8").splitlines()
+            except (UnicodeDecodeError, OSError):
+                raise RuntimeError("Patch target is not a readable UTF-8 file") from None
+
+        output: list[str] = []
+        old_cursor = 0
+        saw_hunk = False
+        while index < len(lines) and lines[index].startswith("@@ "):
+            match = re.fullmatch(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: .*)?", lines[index])
+            if not match:
+                raise RuntimeError("Unified diff contains an invalid hunk header")
+            saw_hunk = True
+            old_start = int(match.group(1))
+            old_count = int(match.group(2) or "1")
+            new_count = int(match.group(4) or "1")
+            hunk_start = 0 if old_start == 0 else old_start - 1
+            if hunk_start < old_cursor or hunk_start > len(original):
+                raise RuntimeError("Unified diff hunk is outside the original file")
+            output.extend(original[old_cursor:hunk_start])
+            old_cursor = hunk_start
+            old_seen = 0
+            new_seen = 0
+            index += 1
+            while old_seen < old_count or new_seen < new_count:
+                if index >= len(lines):
+                    raise RuntimeError("Unified diff ended in the middle of a hunk")
+                line = lines[index]
+                index += 1
+                if line.startswith("\\ No newline at end of file"):
+                    continue
+                if not line:
+                    raise RuntimeError("Unified diff hunk contains an unprefixed blank line")
+                prefix, value = line[0], line[1:]
+                if prefix == " ":
+                    if old_cursor >= len(original) or original[old_cursor] != value:
+                        raise RuntimeError("Patch context does not match the pinned source commit")
+                    output.append(value)
+                    old_cursor += 1
+                    old_seen += 1
+                    new_seen += 1
+                elif prefix == "-":
+                    if old_cursor >= len(original) or original[old_cursor] != value:
+                        raise RuntimeError("Patch removal does not match the pinned source commit")
+                    old_cursor += 1
+                    old_seen += 1
+                elif prefix == "+":
+                    if value.endswith((" ", "\t")):
+                        raise RuntimeError("Patch introduces trailing whitespace")
+                    output.append(value)
+                    new_seen += 1
+                else:
+                    raise RuntimeError("Unified diff contains an unsupported hunk line")
+            if index < len(lines) and lines[index].startswith("\\ No newline at end of file"):
+                index += 1
+        if not saw_hunk:
+            raise RuntimeError("Unified diff did not contain a change hunk")
+        output.extend(original[old_cursor:])
+
+        if new_path is None:
+            changed[relative] = None
+            candidate.unlink()
+            continue
+        content = "\n".join(output) + ("\n" if output else "")
+        if len(content.encode("utf-8")) > 1_000_000:
+            raise RuntimeError("Patched file exceeds the 1 MB demo limit")
+        candidate.parent.mkdir(parents=True, exist_ok=True)
+        candidate.write_text(content, encoding="utf-8")
+        changed[relative] = content
+
+    if not changed:
+        raise RuntimeError("Patch did not change any files")
+    if not set(changed).issubset(expected):
+        raise RuntimeError("Patch changed files outside the approved plan")
+
+    verification: list[str] = []
+    changed_files: dict[str, str | None] = {}
+    for relative in sorted(changed):
+        candidate = workspace / relative
+        if changed[relative] is None:
+            if candidate.exists():
+                raise RuntimeError("Approved deletion was not applied")
+            changed_files[relative] = None
+            continue
+        if not candidate.is_file() or candidate.stat().st_size > 1_000_000:
+            raise RuntimeError(f"Changed file is not a bounded regular file: {relative}")
+        content = candidate.read_text(encoding="utf-8")
+        changed_files[relative] = content
+        try:
+            if relative.endswith(".py"):
+                ast.parse(content, filename=relative)
+                verification.append(f"Python syntax: {relative}")
+            elif relative.endswith(".json"):
+                json.loads(content)
+                verification.append(f"JSON syntax: {relative}")
+            elif relative.endswith(".toml"):
+                tomllib.loads(content)
+                verification.append(f"TOML syntax: {relative}")
+        except (SyntaxError, json.JSONDecodeError, tomllib.TOMLDecodeError) as exc:
+            raise RuntimeError(f"Static syntax check failed for {relative}: {exc}") from None
+    if not verification:
+        verification.append("No supported static syntax checks applied to changed files")
+    verification.append("Repository code and test commands were not executed")
+    return changed_files, "\n".join(verification)
 
 
 def _app_jwt(settings: Settings) -> str:
