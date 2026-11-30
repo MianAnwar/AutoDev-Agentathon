@@ -1230,7 +1230,17 @@ async def _approval_stream(run: DemoRun):
         })
     except Exception as exc:
         run.status = "failed"
-        logger.error("approval_failed run_id=%s stage=%s error_type=%s", run.run_id, current_stage, type(exc).__name__)
+        if isinstance(exc, RuntimeError):
+            error_message = " ".join(str(exc).split())[:300]
+        else:
+            error_message = "Approval workflow failed"
+        logger.error(
+            "approval_failed run_id=%s stage=%s error_type=%s error_message=%s",
+            run.run_id,
+            current_stage,
+            type(exc).__name__,
+            error_message,
+        )
         yield _sse("error", {"stage": current_stage, "message": str(exc) if isinstance(exc, RuntimeError) else "Approval workflow failed. Check server logs and GitHub App permissions."})
     finally:
         if workspace_path:
