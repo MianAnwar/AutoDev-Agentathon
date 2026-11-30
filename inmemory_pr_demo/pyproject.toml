@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "inmemory-pr-demo"
+version = "0.1.0"
+description = "Single-presenter, human-approved GitHub PR demo using FastAPI and in-memory run state"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "httpx>=0.27,<1",
+  "pydantic-settings>=2.6,<3",
+  "pyjwt[crypto]>=2.10,<3",
+  "uvicorn[standard]>=0.32,<1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
