@@ -7,22 +7,23 @@
   <style>
     :root{color-scheme:light;--ink:#182231;--muted:#68778b;--line:#dce4ed;--blue:#355fbd;--blue2:#eaf0ff;--green:#25724d;--red:#a33e38;--paper:#f3f6fa;--gold:#946719}
     *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-    main{width:min(1160px,calc(100% - 32px));margin:28px auto 80px}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}.brand{font-size:12px;font-weight:850;letter-spacing:.12em;text-transform:uppercase;color:#506784}.pill{border:1px solid var(--line);border-radius:20px;padding:6px 10px;color:var(--muted);font-size:12px;background:white}
-    h1{font-size:clamp(30px,5vw,48px);line-height:1.05;letter-spacing:-.045em;margin:0}.intro{color:var(--muted);max-width:780px;margin:12px 0 22px}.notice{background:#fff9e9;border:1px solid #efdfb9;border-radius:10px;padding:12px 15px;color:#745d31;font-size:13px;margin:18px 0 22px}
+    main{width:min(1160px,calc(100% - 32px));margin:28px auto 80px}.top{display:flex;justify-content:flex-end;align-items:center;margin-bottom:24px}.top-links{display:flex;justify-content:flex-end;align-items:center;gap:9px;flex-wrap:wrap}.top-links a{display:inline-flex;align-items:center;gap:6px;padding:8px 11px;border:1px solid #d8e1eb;border-radius:8px;background:#fff;color:#465970;text-decoration:none;font-size:12px;font-weight:750}.top-links a:hover{border-color:#b9c9df;color:var(--blue)}.top-links a.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+    h1{font-size:clamp(30px,5vw,48px);line-height:1.05;letter-spacing:-.045em;margin:0}.intro{color:var(--muted);max-width:780px;margin:12px 0 22px}
     .layout{display:grid;grid-template-columns:minmax(320px,.85fr) minmax(400px,1.15fr);gap:18px;align-items:start}.card{background:#fff;border:1px solid var(--line);border-radius:13px;padding:20px;box-shadow:0 5px 22px #1e354908;margin-bottom:16px}.card h2{font-size:16px;margin:0 0 16px}.card h3{font-size:13px;margin:18px 0 8px;color:#52647a}.field{margin:0 0 14px}label{display:block;font-size:12px;font-weight:750;color:#52647a;margin-bottom:6px}input,select,textarea{font:inherit;font-size:14px;color:var(--ink);background:white;border:1px solid #cbd5e1;border-radius:8px;padding:10px 11px;width:100%}textarea{min-height:116px;resize:vertical}.hint{font-size:11px;color:#8591a0;margin-top:5px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
     button{border:0;border-radius:8px;background:var(--blue);color:#fff;font:inherit;font-size:13px;font-weight:750;padding:11px 14px;cursor:pointer}button.secondary{background:#f5f7fb;color:#465970;border:1px solid #d8e1eb}button.danger{color:var(--red);background:#fff;border:1px solid #e3c9c7}button:disabled{opacity:.52;cursor:wait}.buttons{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.error{color:var(--red);font-size:13px;white-space:pre-wrap;margin-top:10px}.hidden{display:none!important}
-    .activity{min-height:340px}.event{display:grid;grid-template-columns:130px 1fr;gap:14px;border-top:1px solid #edf1f5;padding:11px 0;font-size:13px}.event:first-child{border-top:0}.event b{font-size:11px;letter-spacing:.025em;color:#4d6685;text-transform:uppercase}.event.running b{color:var(--blue)}.event.waiting b{color:var(--gold)}.event.completed b{color:var(--green)}.event.failed b{color:var(--red)}.empty{padding:30px 12px;color:#8995a4;text-align:center;font-size:13px}
+    .activity{min-height:340px}.event{display:grid;grid-template-columns:38px minmax(0,1fr);gap:11px;border-top:1px solid #edf1f5;padding:11px 0;font-size:13px}.event:first-child{border-top:0}.agent-icon{width:36px;height:36px;display:grid;place-items:center;border:1px solid #e1e7ef;border-radius:50%;background:#f5f7fa;color:#718096;align-self:start}.agent-icon svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.event.running .agent-icon{color:var(--blue);background:var(--blue2);border-color:#d9e3ff;animation:agent-pulse 1.35s ease-out infinite}.event.running .agent-icon svg{animation:agent-bob .48s ease-in-out infinite alternate}.event.completed .agent-icon{color:var(--green);background:#f1faf5;border-color:#d9eee1}.event.waiting .agent-icon{color:var(--gold);background:#fff9e9;border-color:#efdfb9}.event.failed .agent-icon{color:var(--red);background:#fff4f3;border-color:#efd7d5}.event-content{min-width:0}.event-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:1px 0 3px}.event-title{font-size:11px;letter-spacing:.025em;color:#4d6685;text-transform:uppercase;font-weight:800}.event-status{flex:none;color:#8591a0;font-size:10px;font-weight:750;letter-spacing:.04em;text-transform:uppercase}.event.running .event-status{color:var(--blue)}.event.waiting .event-status{color:var(--gold)}.event.completed .event-status{color:var(--green)}.event.failed .event-status{color:var(--red)}.event-detail{color:#495a6e}.empty{padding:30px 12px;color:#8995a4;text-align:center;font-size:13px}
+    @keyframes agent-pulse{0%{box-shadow:0 0 0 0 #355fbd30;transform:scale(.96)}70%{box-shadow:0 0 0 7px #355fbd00;transform:scale(1.03)}100%{box-shadow:0 0 0 0 #355fbd00;transform:scale(.96)}}@keyframes agent-bob{from{transform:translateY(1px)}to{transform:translateY(-2px)}}@media(prefers-reduced-motion:reduce){.event.running .agent-icon,.event.running .agent-icon svg{animation:none}}
     .change{padding:11px 0;border-top:1px solid #edf1f5}.change:first-child{border-top:0}.change code{color:#2f58a3;font-size:13px}.change p{margin:4px 0 0;color:var(--muted);font-size:13px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;background:#f6f8fb;border:1px solid #e6ecf3;border-radius:8px;padding:12px;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}.meta{font-size:12px;color:var(--muted)}.pr{border:1px solid #cde4d6;background:#f2fbf5;border-radius:9px;padding:15px}.pr strong{color:var(--green)}a{color:var(--blue)}.confidence{display:inline-block;border-radius:15px;background:var(--blue2);padding:3px 8px;font-size:11px;color:#36599e;font-weight:700}
-    @media(max-width:850px){.layout{grid-template-columns:1fr}.activity{min-height:160px}}@media(max-width:560px){main{width:calc(100% - 22px);margin-top:15px}.card{padding:16px}.grid{grid-template-columns:1fr;gap:0}.event{grid-template-columns:1fr;gap:3px}.top{align-items:flex-start;gap:10px;flex-direction:column}}
+    @media(max-width:850px){.layout{grid-template-columns:1fr}.activity{min-height:160px}}@media(max-width:560px){main{width:calc(100% - 22px);margin-top:15px}.card{padding:16px}.grid{grid-template-columns:1fr;gap:0}.event{grid-template-columns:38px minmax(0,1fr);gap:9px}.top{align-items:flex-start;gap:10px;flex-direction:column}.top-links{justify-content:flex-start;width:100%}.top-links a{flex:1;justify-content:center;text-align:center}}
   </style>
 </head>
 <body>
 <main>
-  <div class="top"><div class="brand">Patchwork · Hackathon presenter</div><span class="pill">Single process · in-memory state</span></div>
+  <nav class="top top-links" aria-label="Simulator">
+    <a class="primary" href="https://auto-dev-agentathon-miananwars-projects.vercel.app/bug-to-pr-agent-simulator.html" target="_blank" rel="noopener noreferrer">Detailed version · Bug-to-PR Agent Simulator ↗</a>
+  </nav>
   <h1>From GitHub issue to draft PR</h1>
   <p class="intro">A live, review-gated agent workflow. Watch each role work, inspect the proposed file changes, then explicitly approve before implementation begins.</p>
-  <div class="notice"><b>Local demo boundary:</b> Approval state lives only in this running Python process. Keep one server instance running through the presentation. The demo checks supported syntax and never runs repository code or tests. Approval creates a branch and a draft PR in GitHub.</div>
-
   <div class="layout">
     <div>
       <section class="card">
@@ -51,7 +52,7 @@
 
     <section class="card activity">
       <h2>Live workflow activity</h2>
-      <div id="eventList"><div class="empty">Progress from each workflow role will appear here.</div></div>
+      <div id="eventList" aria-live="polite"><div class="empty">Progress from each workflow role will appear here.</div></div>
       <div id="usage" class="meta" style="margin-top:15px"></div>
     </section>
   </div>
@@ -59,20 +60,109 @@
 <script>
   const $ = (id) => document.getElementById(id);
   let currentRun = null;
+  const eventRows = new Map();
+  const stageLabels = {
+    intake: 'Request intake',
+    repository_checkout: 'Repository checkout',
+    repo_scout: 'Repo Scout',
+    diagnosis: 'Diagnostician',
+    planning: 'Planner',
+    approval: 'Approval',
+    implementation: 'Implementer',
+    verification: 'Verification',
+    pull_request: 'GitHub pull request'
+  };
+  const agentIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M10.5 3a1.5 1.5 0 1 0 3 0"/><rect x="4" y="7" width="16" height="14" rx="4"/><path d="M2 12h2m16 0h2M8.5 12.5h.01m7-.01h.01M9 17h6"/></svg>';
   function appendEvent(item) {
-    if ($('eventList').querySelector('.empty')) $('eventList').replaceChildren();
-    const row=document.createElement('div'); row.className=`event ${item.status||''}`;
-    const title=document.createElement('b'); title.textContent=`${(item.stage||'workflow').replaceAll('_',' ')} · ${item.status||''}`;
-    const detail=document.createElement('span'); detail.textContent=item.message||'';
-    row.append(title,detail); $('eventList').append(row); row.scrollIntoView({block:'nearest'});
+    const eventList = $('eventList');
+    if (eventList.querySelector('.empty')) eventList.replaceChildren();
+    const stage = item.stage || 'workflow';
+    let row = eventRows.get(stage);
+    if (!row) {
+      row = document.createElement('div');
+      const icon = document.createElement('span');
+      icon.className = 'agent-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.innerHTML = agentIcon;
+      const content = document.createElement('div');
+      content.className = 'event-content';
+      const heading = document.createElement('div');
+      heading.className = 'event-heading';
+      const title = document.createElement('span');
+      title.className = 'event-title';
+      const status = document.createElement('span');
+      status.className = 'event-status';
+      const detail = document.createElement('div');
+      detail.className = 'event-detail';
+      heading.append(title, status);
+      content.append(heading, detail);
+      row.append(icon, content);
+      eventList.append(row);
+      eventRows.set(stage, row);
+    }
+    const status = item.status || 'running';
+    row.className = `event ${status}`;
+    row.querySelector('.event-title').textContent = stageLabels[stage] || stage.replaceAll('_', ' ');
+    row.querySelector('.event-status').textContent = status === 'running' ? 'Working' : status;
+    row.querySelector('.event-detail').textContent = item.message || '';
+    row.scrollIntoView({block: 'nearest'});
+  }
+  function markActiveEventFailed(message) {
+    for (const [stage, row] of eventRows) {
+      if (row.classList.contains('running')) {
+        appendEvent({stage, status: 'failed', message: message || 'Activity stopped unexpectedly.'});
+        return;
+      }
+    }
   }
   async function readStream(response, onEvent) {
-    if(!response.ok){let message=`Request failed (${response.status})`;try{message=(await response.json()).detail||message}catch{}throw new Error(message)}
-    if(!response.body) throw new Error('This browser does not support streamed responses.');
-    const reader=response.body.getReader(), decoder=new TextDecoder(); let buffer='';
-    function dispatch(frame){if(!frame.trim())return;let event='message';const data=[];for(const line of frame.split(/\r?\n/)){if(line.startsWith('event:'))event=line.slice(6).trim();else if(line.startsWith('data:'))data.push(line.slice(5).trimStart())}if(data.length)onEvent(event,JSON.parse(data.join('\n')))}
-    while(true){const {value,done}=await reader.read();buffer+=decoder.decode(value||new Uint8Array(),{stream:!done});const frames=buffer.split(/\r?\n\r?\n/);buffer=frames.pop()||'';for(const frame of frames)dispatch(frame);if(done)break}dispatch(buffer);
+    if (!response.ok) {
+      let message = `Request failed (${response.status})`;
+      try { message = (await response.json()).detail || message; } catch {}
+      throw new Error(message);
+    }
+    if (!response.body) throw new Error('This browser does not support streamed responses.');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let terminalEventSeen = false;
+    function dispatch(frame) {
+      if (!frame.trim()) return;
+      let event = 'message';
+      const data = [];
+      for (const line of frame.split(/\r?\n/)) {
+        if (line.startsWith('event:')) event = line.slice(6).trim();
+        else if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
+      }
+      if (!data.length) return;
+      const payload = JSON.parse(data.join('\n'));
+      if (event === 'result' || event === 'error') terminalEventSeen = true;
+      if (event === 'error') {
+        appendEvent({
+          stage: payload.stage || 'workflow',
+          status: 'failed',
+          message: payload.message || 'Workflow failed.'
+        });
+      }
+      onEvent(event, payload);
+    }
+    try {
+      while (true) {
+        const {value, done} = await reader.read();
+        buffer += decoder.decode(value || new Uint8Array(), {stream: !done});
+        const frames = buffer.split(/\r?\n\r?\n/);
+        buffer = frames.pop() || '';
+        for (const frame of frames) dispatch(frame);
+        if (done) break;
+      }
+      dispatch(buffer);
+      if (!terminalEventSeen) throw new Error('Workflow stream ended before a result was returned.');
+    } catch (error) {
+      markActiveEventFailed(error.message);
+      throw error;
+    }
   }
+  $('startForm').addEventListener('submit', () => eventRows.clear(), {capture: true});
   function showBullets(id, entries){$(id).replaceChildren();for(const value of entries||[]){const li=document.createElement('li');li.textContent=value;$(id).append(li)}}
   function showPlan(data){currentRun=data;$('runMeta').textContent=`Run ${data.run_id} · ${data.repo_slug} · source ${data.source_commit}`;$('diagnosis').textContent=data.diagnosis.root_cause;$('confidence').textContent=`Diagnosis confidence ${(data.diagnosis.confidence*100).toFixed(0)}%`;$('changes').replaceChildren();for(const change of data.plan.changes){const row=document.createElement('div');row.className='change';const code=document.createElement('code');code.textContent=`${change.action} ${change.path}`;const why=document.createElement('p');why.textContent=change.rationale;row.append(code,why);$('changes').append(row)}showBullets('testPlan',data.plan.test_plan);showBullets('risks',data.plan.risks);$('planCard').classList.remove('hidden');$('approveButton').disabled=false;$('changesButton').disabled=false;$('approvalError').textContent='';$('usage').textContent=`Planning tokens · ${data.usage.total_tokens} total · ${data.usage.prompt_tokens} prompt · ${data.usage.completion_tokens} completion`}
   async function loadRepositories(){const select=$('repo');try{const response=await fetch('/api/repositories');let body={};try{body=await response.json()}catch{}if(!response.ok)throw new Error(body.detail||`GitHub request failed (${response.status})`);const repos=body.repositories||[];select.replaceChildren();if(!repos.length){select.add(new Option('No eligible repositories found',''));select.disabled=true;$('repoHint').textContent='Install the GitHub App on your personal account and select at least one public repository.';return}for(const repository of repos){const option=new Option(repository.full_name,repository.repo_url);option.title=repository.description||repository.full_name;select.add(option)}select.disabled=false;$('startButton').disabled=false;$('repoHint').textContent=`Showing ${repos.length} public repositories accessible to this GitHub App.`}catch(error){select.replaceChildren(new Option('Could not load repositories',''));select.disabled=true;$('repoHint').textContent=error.message}}

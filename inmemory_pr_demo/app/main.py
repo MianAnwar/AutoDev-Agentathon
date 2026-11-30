@@ -364,6 +364,8 @@ def _parse_json(content: str) -> dict[str, Any]:
 
 
 def _message_text(content: Any) -> str:
+    if content is None:
+        return ""
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -375,6 +377,39 @@ def _message_text(content: Any) -> str:
     if isinstance(content, dict):
         return json.dumps(content, ensure_ascii=False)
     raise RuntimeError("Agent response did not contain text")
+
+
+def _agent_response(body: Any) -> tuple[str, dict[str, int], str, bool, str]:
+    if not isinstance(body, dict):
+        raise RuntimeError("LiteLLM returned an invalid response")
+    choices = body.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise RuntimeError("LiteLLM response did not contain a completion choice")
+    choice = choices[0]
+    message = choice.get("message")
+    message = message if isinstance(message, dict) else {}
+    raw_content = message.get("content")
+    content = _message_text(raw_content)
+    raw_usage = body.get("usage")
+    raw_usage = raw_usage if isinstance(raw_usage, dict) else {}
+    usage = {
+        key: int(raw_usage.get(key) or 0)
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+    }
+    raw_finish_reason = choice.get("finish_reason")
+    finish_reason = (
+        re.sub(r"[^a-zA-Z0-9_-]", "", raw_finish_reason)[:32] or "unknown"
+        if isinstance(raw_finish_reason, str)
+        else "unknown"
+    )
+    return content, usage, finish_reason, bool(message.get("tool_calls")), type(raw_content).__name__
+
+
+def _sum_agent_usage(records: list[dict[str, int]]) -> dict[str, int]:
+    return {
+        key: sum(record.get(key, 0) for record in records)
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+    }
 
 
 async def _agent_json(role: str, system: str, prompt: str, model: str) -> tuple[dict[str, Any], dict[str, int]]:
@@ -394,13 +429,52 @@ async def _agent_json(role: str, system: str, prompt: str, model: str) -> tuple[
         async with httpx.AsyncClient(timeout=settings.litellm_timeout_seconds) as client:
             response = await client.post(url, headers=headers, json=request_body)
             response.raise_for_status()
-            body = response.json()
-            content = _message_text(body["choices"][0]["message"]["content"])
-            usage = body.get("usage") or {}
+            content, usage, finish_reason, has_tool_calls, content_type = _agent_response(response.json())
+            usage_records = [usage]
+
+            if not content.strip():
+                logger.warning(
+                    "agent_response_empty role=%s finish_reason=%s has_tool_calls=%s content_type=%s; retrying original request",
+                    role,
+                    finish_reason,
+                    has_tool_calls,
+                    content_type,
+                )
+                retry_body = {
+                    **request_body,
+                    "temperature": 0,
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": system + " Your previous response was empty. Complete the task and return a non-empty JSON object only.",
+                        },
+                        {"role": "user", "content": prompt},
+                    ],
+                }
+                retried = await client.post(url, headers=headers, json=retry_body)
+                retried.raise_for_status()
+                content, retry_usage, finish_reason, has_tool_calls, content_type = _agent_response(retried.json())
+                usage_records.append(retry_usage)
+                if not content.strip():
+                    logger.error(
+                        "agent_response_empty_after_retry role=%s finish_reason=%s has_tool_calls=%s content_type=%s",
+                        role,
+                        finish_reason,
+                        has_tool_calls,
+                        content_type,
+                    )
+                    raise RuntimeError(
+                        f"{role} agent returned an empty response twice; check the LiteLLM model alias and provider logs"
+                    )
+
             try:
                 result = _parse_json(content)
             except RuntimeError:
-                logger.warning("agent_response_invalid_json role=%s chars=%d; requesting one format repair", role, len(content))
+                logger.warning(
+                    "agent_response_invalid_json role=%s chars=%d; requesting one format repair",
+                    role,
+                    len(content),
+                )
                 repair_body = {
                     **request_body,
                     "temperature": 0,
@@ -413,19 +487,28 @@ async def _agent_json(role: str, system: str, prompt: str, model: str) -> tuple[
                 }
                 repaired = await client.post(url, headers=headers, json=repair_body)
                 repaired.raise_for_status()
-                repaired_body = repaired.json()
-                repaired_content = _message_text(repaired_body["choices"][0]["message"]["content"])
-                result = _parse_json(repaired_content)
-                repair_usage = repaired_body.get("usage") or {}
-                usage = {
-                    key: int(usage.get(key) or 0) + int(repair_usage.get(key) or 0)
-                    for key in ("prompt_tokens", "completion_tokens", "total_tokens")
-                }
-            return result, {
-                "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-                "completion_tokens": int(usage.get("completion_tokens") or 0),
-                "total_tokens": int(usage.get("total_tokens") or 0),
-            }
+                repaired_content, repair_usage, finish_reason, has_tool_calls, content_type = _agent_response(
+                    repaired.json()
+                )
+                usage_records.append(repair_usage)
+                if not repaired_content.strip():
+                    logger.error(
+                        "agent_format_repair_empty role=%s finish_reason=%s has_tool_calls=%s content_type=%s",
+                        role,
+                        finish_reason,
+                        has_tool_calls,
+                        content_type,
+                    )
+                    raise RuntimeError(
+                        f"{role} agent returned an empty format-repair response; check the LiteLLM model alias and provider logs"
+                    )
+                try:
+                    result = _parse_json(repaired_content)
+                except RuntimeError:
+                    raise RuntimeError(
+                        f"{role} agent returned invalid JSON after one format repair; check the LiteLLM model alias and provider logs"
+                    ) from None
+            return result, _sum_agent_usage(usage_records)
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         logger.warning("agent_call_failed role=%s error_type=%s", role, type(exc).__name__)
         raise RuntimeError(f"{role} agent call failed; check LiteLLM logs and model alias") from None
