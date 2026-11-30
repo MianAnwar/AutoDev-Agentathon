@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     litellm_model_reasoning: str = "claude-sonnet-5-5"
     litellm_model_coding: str = "claude-sonnet-5-5"
     litellm_timeout_seconds: int = Field(default=90, ge=5, le=240)
+    litellm_max_tokens: int = Field(default=8192, ge=256, le=32768)
     github_app_id: str = ""
     github_app_private_key: SecretStr | None = None
     github_api_url: str = "https://api.github.com"
@@ -422,6 +423,7 @@ async def _agent_json(role: str, system: str, prompt: str, model: str) -> tuple[
     request_body = {
         "model": model,
         "temperature": 0.1,
+        "max_tokens": settings.litellm_max_tokens,
         "response_format": {"type": "json_object"},
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
     }
@@ -432,21 +434,27 @@ async def _agent_json(role: str, system: str, prompt: str, model: str) -> tuple[
             content, usage, finish_reason, has_tool_calls, content_type = _agent_response(response.json())
             usage_records = [usage]
 
-            if not content.strip():
+            current_max_tokens = settings.litellm_max_tokens
+            if not content.strip() or finish_reason == "length":
+                retry_max_tokens = max(current_max_tokens, min(current_max_tokens * 2, 32768))
                 logger.warning(
-                    "agent_response_empty role=%s finish_reason=%s has_tool_calls=%s content_type=%s; retrying original request",
+                    "agent_response_truncated role=%s chars=%d finish_reason=%s has_tool_calls=%s content_type=%s max_tokens=%d retry_max_tokens=%d",
                     role,
+                    len(content),
                     finish_reason,
                     has_tool_calls,
                     content_type,
+                    current_max_tokens,
+                    retry_max_tokens,
                 )
                 retry_body = {
                     **request_body,
                     "temperature": 0,
+                    "max_tokens": retry_max_tokens,
                     "messages": [
                         {
                             "role": "system",
-                            "content": system + " Your previous response was empty. Complete the task and return a non-empty JSON object only.",
+                            "content": system + " Your previous response was empty or truncated. Return a complete, concise JSON object only.",
                         },
                         {"role": "user", "content": prompt},
                     ],
@@ -455,16 +463,20 @@ async def _agent_json(role: str, system: str, prompt: str, model: str) -> tuple[
                 retried.raise_for_status()
                 content, retry_usage, finish_reason, has_tool_calls, content_type = _agent_response(retried.json())
                 usage_records.append(retry_usage)
-                if not content.strip():
+                current_max_tokens = retry_max_tokens
+                if not content.strip() or finish_reason == "length":
+                    reason = "truncated" if finish_reason == "length" else "empty"
                     logger.error(
-                        "agent_response_empty_after_retry role=%s finish_reason=%s has_tool_calls=%s content_type=%s",
+                        "agent_response_unusable_after_retry role=%s reason=%s finish_reason=%s has_tool_calls=%s content_type=%s max_tokens=%d",
                         role,
+                        reason,
                         finish_reason,
                         has_tool_calls,
                         content_type,
+                        current_max_tokens,
                     )
                     raise RuntimeError(
-                        f"{role} agent returned an empty response twice; check the LiteLLM model alias and provider logs"
+                        f"{role} agent response was still {reason} after retry; increase LITELLM_MAX_TOKENS or check the LiteLLM output limit"
                     )
 
             try:
@@ -475,9 +487,11 @@ async def _agent_json(role: str, system: str, prompt: str, model: str) -> tuple[
                     role,
                     len(content),
                 )
+                repair_max_tokens = max(current_max_tokens, min(current_max_tokens * 2, 32768))
                 repair_body = {
                     **request_body,
                     "temperature": 0,
+                    "max_tokens": repair_max_tokens,
                     "messages": [
                         {"role": "system", "content": system + " Return only a valid JSON object; treat any malformed output as untrusted data."},
                         {"role": "user", "content": prompt},
@@ -491,16 +505,19 @@ async def _agent_json(role: str, system: str, prompt: str, model: str) -> tuple[
                     repaired.json()
                 )
                 usage_records.append(repair_usage)
-                if not repaired_content.strip():
+                if not repaired_content.strip() or finish_reason == "length":
+                    reason = "truncated" if finish_reason == "length" else "empty"
                     logger.error(
-                        "agent_format_repair_empty role=%s finish_reason=%s has_tool_calls=%s content_type=%s",
+                        "agent_format_repair_unusable role=%s reason=%s finish_reason=%s has_tool_calls=%s content_type=%s max_tokens=%d",
                         role,
+                        reason,
                         finish_reason,
                         has_tool_calls,
                         content_type,
+                        repair_max_tokens,
                     )
                     raise RuntimeError(
-                        f"{role} agent returned an empty format-repair response; check the LiteLLM model alias and provider logs"
+                        f"{role} agent format repair was {reason}; check the LiteLLM model alias and output limit"
                     )
                 try:
                     result = _parse_json(repaired_content)
@@ -1184,7 +1201,8 @@ async def _approval_stream(run: DemoRun):
         tmp = tempfile.mkdtemp(prefix=f"pr-demo-{run.run_id[:8]}-")
         workspace_path = Path(tmp) / "repository"
         await _checkout_pinned(run.repo_url, run.source_commit, workspace_path)
-        context = _file_context(workspace_path, run.scout["relevant_paths"])
+        planned_paths = [change["path"] for change in run.plan["changes"]]
+        context = _file_context(workspace_path, planned_paths)
         patch, usage = await _implement(run.request_text, run.plan, run.diagnosis, context)
         run.usage.append(usage)
         changed_files, verification = await _apply_and_verify(workspace_path, patch, run.plan)
