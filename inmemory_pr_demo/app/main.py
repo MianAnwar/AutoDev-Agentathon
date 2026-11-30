@@ -37,6 +37,20 @@ MAX_FILES = 300
 MAX_CONTEXT_CHARS = 80_000
 MAX_PATCH_BYTES = 500_000
 PATCH_CONTEXT_MISMATCH = "Patch context does not match the pinned source commit"
+PATCH_RETRYABLE_ERRORS = frozenset(
+    {
+        PATCH_CONTEXT_MISMATCH,
+        "Patch removal does not match the pinned source commit",
+        "Implementer output is not a unified diff",
+        "Unified diff is missing its new file header",
+        "Unified diff contains an invalid hunk header",
+        "Unified diff hunk is outside the original file",
+        "Unified diff ended in the middle of a hunk",
+        "Unified diff contains an unprefixed blank line",
+        "Unified diff contains an unsupported hunk line",
+        "Unified diff did not contain a change hunk",
+    }
+)
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
 MAX_SOURCE_BYTES = 75 * 1024 * 1024
 MAX_ARCHIVE_FILES = 3_000
@@ -700,6 +714,13 @@ async def _implement(
         settings.litellm_model_coding,
     )
     patch = result.get("patch")
+    if isinstance(patch, str):
+        patch_lines = patch.strip().splitlines()
+        if patch_lines and re.fullmatch(r"```(?:diff|patch)?", patch_lines[0].strip(), flags=re.IGNORECASE):
+            patch_lines = patch_lines[1:]
+            if patch_lines and patch_lines[-1].strip() == "```":
+                patch_lines.pop()
+            patch = "\n".join(patch_lines).strip()
     if not isinstance(patch, str) or not patch.strip() or len(patch.encode("utf-8")) > MAX_PATCH_BYTES:
         raise RuntimeError("Implementer returned an empty or oversized patch")
     return patch, usage
@@ -1241,13 +1262,18 @@ async def _approval_stream(run: DemoRun):
         try:
             changed_files, verification = await _apply_and_verify(workspace_path, patch, run.plan)
         except RuntimeError as exc:
-            if str(exc) != PATCH_CONTEXT_MISMATCH:
+            if str(exc) not in PATCH_RETRYABLE_ERRORS:
                 raise
-            logger.warning("implementer_patch_context_mismatch run_id=%s; retrying once from pinned checkout", run.run_id)
+            retry_reason = str(exc)
+            logger.warning(
+                "implementer_patch_rejected run_id=%s reason=%s retry=1",
+                run.run_id,
+                retry_reason,
+            )
             yield _progress(
                 current_stage,
                 "running",
-                "The first diff did not line up with the pinned files. Regenerating it against the approved source.",
+                "The first patch did not pass validation. The agent is regenerating it against the pinned files.",
             )
             shutil.rmtree(workspace_path.parent, ignore_errors=True)
             tmp = tempfile.mkdtemp(prefix=f"pr-demo-{run.run_id[:8]}-retry-")
@@ -1260,18 +1286,18 @@ async def _approval_stream(run: DemoRun):
                 run.diagnosis,
                 context,
                 validation_feedback=(
-                    f"The patch validator rejected the prior diff: {PATCH_CONTEXT_MISMATCH}. "
-                    "Regenerate the full diff using only exact old-side lines from the supplied pinned files. "
-                    "Keep hunks minimal and do not reconstruct file contents from memory."
+                    f"The patch validator rejected the prior diff: {retry_reason}. Regenerate a complete unified diff "
+                    "from scratch, using only exact old-side lines from the supplied pinned files. "
+                    "Keep hunks minimal, include a/ and b/ headers, and return no markdown fences or commentary."
                 ),
             )
             run.usage.append(retry_usage)
             try:
                 changed_files, verification = await _apply_and_verify(workspace_path, patch, run.plan)
             except RuntimeError as retry_exc:
-                if str(retry_exc) == PATCH_CONTEXT_MISMATCH:
+                if str(retry_exc) in PATCH_RETRYABLE_ERRORS:
                     raise RuntimeError(
-                        "The regenerated patch still did not match the pinned source commit; narrow the requested change and try again"
+                        f"The regenerated patch still failed validation ({retry_exc}); narrow the requested change and try again"
                     ) from None
                 raise
         yield _progress(current_stage, "completed", f"Applied a bounded patch to {len(changed_files)} file(s).", files=list(changed_files))
