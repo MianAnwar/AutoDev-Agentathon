@@ -15,12 +15,13 @@
     @keyframes agent-pulse{0%{box-shadow:0 0 0 0 #355fbd30;transform:scale(.96)}70%{box-shadow:0 0 0 7px #355fbd00;transform:scale(1.03)}100%{box-shadow:0 0 0 0 #355fbd00;transform:scale(.96)}}@keyframes agent-bob{from{transform:translateY(1px)}to{transform:translateY(-2px)}}@media(prefers-reduced-motion:reduce){.event.running .agent-icon,.event.running .agent-icon svg{animation:none}}
     .change{padding:11px 0;border-top:1px solid #edf1f5}.change:first-child{border-top:0}.change code{color:#2f58a3;font-size:13px}.change p{margin:4px 0 0;color:var(--muted);font-size:13px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;background:#f6f8fb;border:1px solid #e6ecf3;border-radius:8px;padding:12px;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}.meta{font-size:12px;color:var(--muted)}.pr{border:1px solid #cde4d6;background:#f2fbf5;border-radius:9px;padding:15px}.pr strong{color:var(--green)}a{color:var(--blue)}.confidence{display:inline-block;border-radius:15px;background:var(--blue2);padding:3px 8px;font-size:11px;color:#36599e;font-weight:700}
     @media(max-width:850px){.layout{grid-template-columns:1fr}.activity{min-height:160px}}@media(max-width:560px){main{width:calc(100% - 22px);margin-top:15px}.card{padding:16px}.grid{grid-template-columns:1fr;gap:0}.event{grid-template-columns:38px minmax(0,1fr);gap:9px}.top{align-items:flex-start;gap:10px;flex-direction:column}.top-links{justify-content:flex-start;width:100%}.top-links a{flex:1;justify-content:center;text-align:center}}
+    .working-panel{margin:0 0 14px;padding:15px;border:1px solid #dce6fb;border-radius:11px;background:linear-gradient(135deg,#f8faff,#f2f6ff);box-shadow:inset 3px 0 0 #5577d2}.working-main{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:start}.working-agent{width:42px;height:42px;display:grid;place-items:center;border:1px solid #d5e0fb;border-radius:13px;background:#eaf0ff;color:var(--blue);animation:agent-pulse 1.35s ease-out infinite}.working-agent svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;animation:agent-bob .48s ease-in-out infinite alternate}.working-copy{min-width:0}.working-heading{display:flex;justify-content:space-between;align-items:center;gap:10px}.working-title{font-size:14px;line-height:1.3}.working-time{flex:none;font:700 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:#4f6389;font-variant-numeric:tabular-nums}.working-message{margin:4px 0 11px;color:#5e6d80;font-size:12px;line-height:1.45}.working-track{height:6px;overflow:hidden;position:relative;border-radius:10px;background:#e2e9f8}.working-fill{height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#4568c5,#7291e1);transition:width .4s ease}.working-panel.is-running .working-track:after{content:"";position:absolute;inset:0 auto 0 -32%;width:30%;border-radius:inherit;background:linear-gradient(90deg,transparent,#fff9,transparent);animation:progress-sweep 1.6s ease-in-out infinite}.working-meta{display:flex;justify-content:space-between;gap:10px;margin-top:7px;color:#71809a;font-size:10px}.working-hint{display:flex;align-items:center;gap:7px;margin:12px 0 0;padding-top:10px;border-top:1px solid #e5ebf6;color:#71809a;font-size:11px}.working-dot{width:6px;height:6px;flex:none;border-radius:50%;background:#5c7bd0}.working-panel.is-complete{border-color:#d9eee1;background:linear-gradient(135deg,#f8fcf9,#f1faf5);box-shadow:inset 3px 0 0 #39825e}.working-panel.is-complete .working-agent{color:var(--green);background:#eaf7f0;border-color:#d9eee1;animation:none}.working-panel.is-complete .working-agent svg{animation:none}.working-panel.is-complete .working-fill{background:var(--green)}.working-panel.is-failed{border-color:#efd7d5;background:linear-gradient(135deg,#fffafa,#fff4f3);box-shadow:inset 3px 0 0 var(--red)}.working-panel.is-failed .working-agent{color:var(--red);background:#fff0ef;border-color:#efd7d5;animation:none}.working-panel.is-failed .working-agent svg{animation:none}.working-panel.is-failed .working-track:after{display:none}@keyframes progress-sweep{to{left:110%}}@media(prefers-reduced-motion:reduce){.working-agent,.working-agent svg,.working-panel.is-running .working-track:after{animation:none}}
   </style>
 </head>
 <body>
 <main>
   <nav class="top top-links" aria-label="Simulator">
-    <a class="primary" href="https://auto-dev-agentathon-miananwars-projects.vercel.app/bug-to-pr-agent-simulator.html" target="_blank" rel="noopener noreferrer">Detailed version · Bug-to-PR Agent Simulator ↗</a>
+    <a class="primary" href="/bug-to-pr-agent-simulator.html" target="_blank" rel="noopener noreferrer">Detailed version · Bug-to-PR Agent Simulator ↗</a>
   </nav>
   <h1>From GitHub issue to draft PR</h1>
   <p class="intro">A live, review-gated agent workflow. Watch each role work, inspect the proposed file changes, then explicitly approve before implementation begins.</p>
@@ -52,6 +53,18 @@
 
     <section class="card activity">
       <h2>Live workflow activity</h2>
+      <div id="workingPanel" class="working-panel hidden" role="status" aria-live="polite" aria-atomic="false">
+        <div class="working-main">
+          <div id="workingAgent" class="working-agent" aria-hidden="true"></div>
+          <div class="working-copy">
+            <div class="working-heading"><strong id="workingTitle" class="working-title">Agent is getting started</strong><span id="workingTime" class="working-time">00:00</span></div>
+            <p id="workingMessage" class="working-message">Connecting to GitHub and preparing the workflow.</p>
+            <div class="working-track" aria-hidden="true"><div id="workingFill" class="working-fill"></div></div>
+            <div class="working-meta"><span id="workingStep">Preparing workflow</span><span>Live updates</span></div>
+          </div>
+        </div>
+        <p id="workingHint" class="working-hint"><span class="working-dot" aria-hidden="true"></span><span>You can review the plan as soon as the investigation finishes.</span></p>
+      </div>
       <div id="eventList" aria-live="polite"><div class="empty">Progress from each workflow role will appear here.</div></div>
       <div id="usage" class="meta" style="margin-top:15px"></div>
     </section>
@@ -73,6 +86,68 @@
     pull_request: 'GitHub pull request'
   };
   const agentIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M10.5 3a1.5 1.5 0 1 0 3 0"/><rect x="4" y="7" width="16" height="14" rx="4"/><path d="M2 12h2m16 0h2M8.5 12.5h.01m7-.01h.01M9 17h6"/></svg>';
+  const workflowStages = {
+    planning: ['repository_checkout', 'repo_scout', 'diagnosis', 'planning'],
+    approval: ['implementation', 'verification', 'pull_request']
+  };
+  let waitStartedAt = 0;
+  let waitTimer = null;
+  let workflowMode = 'planning';
+  function elapsedLabel() {
+    const seconds = Math.max(0, Math.floor((Date.now() - waitStartedAt) / 1000));
+    const minutes = Math.floor(seconds / 60);
+    const remainder = seconds % 60;
+    if (minutes >= 60) return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
+    return `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
+  }
+  function updateWorkingPanel(item = {}) {
+    const panel = $('workingPanel');
+    if (panel.classList.contains('hidden')) return;
+    const stage = item.stage || '';
+    const status = item.status || 'running';
+    const label = stageLabels[stage] || 'Agent workflow';
+    if (status === 'failed') {
+      finishWait(`${label} needs attention`, item.message || 'The workflow stopped unexpectedly.', 'failed');
+      return;
+    }
+    if (stage) {
+      $('workingTitle').textContent = status === 'completed' ? `${label} complete` : `${label} is working`;
+      $('workingMessage').textContent = item.message || 'Working on the current step.';
+    }
+    const stages = workflowStages[workflowMode];
+    const completed = stages.filter(name => eventRows.get(name)?.classList.contains('completed')).length;
+    const stageIndex = stages.indexOf(stage);
+    const currentStep = stageIndex >= 0 ? stageIndex + 1 : Math.min(completed + 1, stages.length);
+    $('workingStep').textContent = `Stage ${Math.max(1, currentStep)} of ${stages.length}`;
+    $('workingFill').style.width = `${Math.round(completed / stages.length * 100)}%`;
+  }
+  function startWait(mode) {
+    clearInterval(waitTimer);
+    workflowMode = mode;
+    waitStartedAt = Date.now();
+    $('workingPanel').className = 'working-panel is-running';
+    $('workingAgent').innerHTML = agentIcon;
+    $('workingTitle').textContent = 'Agent is getting started';
+    $('workingMessage').textContent = mode === 'approval'
+      ? 'Preparing the approved changes and checking out the pinned commit.'
+      : 'Connecting to GitHub and preparing the workflow.';
+    $('workingHint').lastElementChild.textContent = mode === 'approval'
+      ? 'Patch and validation run next; the draft PR appears here when ready.'
+      : 'You can review the plan as soon as the investigation finishes.';
+    $('workingStep').textContent = mode === 'approval' ? 'Preparing implementation' : 'Preparing workflow';
+    $('workingTime').textContent = '00:00';
+    $('workingFill').style.width = '0%';
+    waitTimer = setInterval(() => { $('workingTime').textContent = elapsedLabel(); }, 1000);
+  }
+  function finishWait(title, message, state = 'complete') {
+    if ($('workingPanel').classList.contains('hidden')) return;
+    clearInterval(waitTimer);
+    $('workingPanel').className = `working-panel is-${state}`;
+    $('workingTitle').textContent = title;
+    $('workingMessage').textContent = message;
+    $('workingTime').textContent = elapsedLabel();
+    if (state === 'complete') $('workingFill').style.width = '100%';
+  }
   function appendEvent(item) {
     const eventList = $('eventList');
     if (eventList.querySelector('.empty')) eventList.replaceChildren();
@@ -105,6 +180,7 @@
     row.querySelector('.event-title').textContent = stageLabels[stage] || stage.replaceAll('_', ' ');
     row.querySelector('.event-status').textContent = status === 'running' ? 'Working' : status;
     row.querySelector('.event-detail').textContent = item.message || '';
+    updateWorkingPanel(item);
     row.scrollIntoView({block: 'nearest'});
   }
   function markActiveEventFailed(message) {
