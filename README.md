@@ -2,7 +2,7 @@
 
 Patchwork accepts a public GitHub repository URL and a bug or feature request, investigates it with separate agent stages, waits for a reviewer, then implements, verifies, and opens a draft pull request.
 
-The standalone UI simulator is included at [`index.html`](./index.html) and copied to [`public/index.html`](./public/index.html) for Vercel's static CDN. It remains a simulator and does not call the live API.
+The standalone UI simulator is included at [`index.html`](./index.html) and copied to [`public/index.html`](./public/index.html) for Vercel's static CDN. It does not call the live API. For a real, ephemeral GitHub App flow, deploy [`public/live-demo.html`](./public/live-demo.html) and use the demo API described below.
 
 ## Workflow placement
 
@@ -80,14 +80,42 @@ curl -X POST "http://localhost:8000/v1/runs/$RUN_ID/approval" \
 
 ## Configuration and production notes
 
-- `LITELLM_BASE_URL` is the LiteLLM OpenAI-compatible `/v1` base. Only worker code uses `LITELLM_API_KEY`; it is never sent to repository code or the sandbox. On Vercel, project environment variables are available to both the Function and Daemon, so use encrypted project secrets and keep application code paths least-privileged. Use separate model aliases and LiteLLM key/team budgets for scout, reasoning, and coding usage.
+- `LITELLM_BASE_URL` is the LiteLLM OpenAI-compatible `/v1` base. Durable workflow worker code and the request-scoped demo Function use `LITELLM_API_KEY`; it is never sent to repository code. On Vercel, project environment variables are available to both the Function and Daemon, so use encrypted project secrets and keep application code paths least-privileged. Use separate model aliases and LiteLLM key/team budgets for scout, reasoning, and coding usage.
 - For Temporal Cloud or a secured Temporal cluster, configure `TEMPORAL_API_KEY` or the mTLS certificate paths and TLS settings in each process-specific environment. The SDK supports API-key and mTLS client connections. [Temporal client connection options](https://docs.temporal.io/develop/python/client/temporal-client)
 - The GitHub App must be installed on the submitted repo. The publisher creates a short-lived installation token, commits approved text changes through GitHub's Git database API, and opens a **draft** PR. Public read access alone is not enough to write a PR.
 - The database stores run state and event metadata. Set `ARTIFACT_BACKEND=s3` with an S3 bucket before horizontally scaling; local artifact storage is for one-machine development. Configure bucket lifecycle retention and restricted run-scoped access.
 - Set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to an OTLP/HTTP collector endpoint to export API and worker spans. Run events remain queryable from the API and can be shipped to a log backend separately.
 - For non-Vercel deployments, run the API, general workers, and sandbox workers separately. Production configuration requires Postgres and shared S3-compatible artifact storage. Keep untrusted repository execution in an isolated sandbox with no model or GitHub credentials. Put resource quotas and concurrency limits around each tenant and repository.
 - The included bearer-token roles are a starter authentication boundary, not a multi-tenant identity system. Before production exposure, replace them with OIDC/JWT principals and enforce tenant/repository authorization on every read, approval, and cancellation. Require reviewers to be distinct from requesters. Protect Temporal and the database with TLS, private networking, backup, and retention policies.
-- Add an evaluation suite and integration tests before deploying. This initial implementation has not been wired to a live LiteLLM gateway, Temporal service, or GitHub App.
+- Add an evaluation suite and integration tests before production use. The hackathon demo below connects LiteLLM and a GitHub App directly; the durable workflow still requires Temporal, PostgreSQL, and shared artifact storage.
+
+## Hackathon demo without Postgres, Temporal, or S3
+
+`APP_ENV=demo` exposes a separate `/v1/demo` API and disables the normal durable workflow routes. It uses the real LiteLLM gateway and GitHub App to investigate a repository, return a plan, wait for your explicit approval, apply the approved patch, perform static syntax checks, and create a **draft** pull request. The demo API has no application bearer-token prompt; it assumes the request has already passed your verified-user access gate.
+
+The demo does not use a database, Temporal service, or artifact bucket. `DATABASE_URL=sqlite+aiosqlite:///:memory:` is available for local setup, but demo endpoints do not persist run state there. Instead, the plan and approval requests are connected by a short-lived signed token held in the browser page, so approval works across Vercel Function instances without server-side process memory. Repository workspaces are unpacked under `/tmp` and deleted after each request. Artifacts and stage logs are streamed to the page and are not persisted. A page refresh loses the current run; this mode is for a controlled presentation, not production.
+
+For a local presentation, install the local runtime extra, copy the example settings, fill in the LiteLLM and GitHub App values, then start FastAPI:
+
+```sh
+python -m venv .venv
+source .venv/bin/activate
+pip install -e '.[local]'
+cp .env.demo.example .env.demo
+# Edit .env.demo; generate the state-signing secret with: openssl rand -hex 32
+PATCHWORK_SETTINGS_FILE=.env.demo uvicorn app.api:app --host 127.0.0.1 --port 8000
+```
+
+With `APP_ENV=demo`, FastAPI serves the live page from `public/` at `http://127.0.0.1:8000/live-demo.html`. In Vercel, protect the deployment with the verified-user access control configured for your project; the demo endpoints rely on that upstream gate.
+
+1. Import this repository into Vercel with the repository root (`.`) as the Root Directory and the FastAPI framework preset. Vercel serves files in `public/` from its CDN, so `/live-demo.html` is available alongside the API.
+2. In the Production environment, add the variables from [`.env.demo.example`](./.env.demo.example), including a random `DEMO_STATE_SECRET` of at least 32 characters. Do not paste secrets into Git or the HTML page. Protect the deployment with your verified-user access control; the page has no requester or reviewer token fields.
+3. Set `APP_ENV=demo`, `DATABASE_URL=sqlite+aiosqlite:///:memory:`, and `WORKSPACE_ROOT=/tmp/patchwork/workspaces`. The demo checks changed Python, JSON, and TOML syntax in-process; it never executes repository code or claims to run the repository's test suite.
+4. Add the LiteLLM base URL, a newly rotated LiteLLM key, and the three model aliases. Add the GitHub App ID and private-key PEM as Vercel encrypted environment variables. Install the app on the demo repository with **Contents: read/write** and **Pull requests: read/write** permissions.
+5. Deploy to Production. The existing worker Daemon stays healthy but idles in demo mode; the demo endpoints run directly in the FastAPI Function and do not dispatch Temporal workflows. Daemons currently run only on Production deployments during beta.
+6. Open `https://<deployment-domain>/live-demo.html` after signing in through the verified-user gate. Submit a small public Python repository that you control, review the generated plan, approve it, then follow the returned draft PR link.
+
+The demo limits source snapshots to 50 MB compressed / 75 MB unpacked and 3,000 files. Function duration and LiteLLM latency still apply; set `LITELLM_TIMEOUT_SECONDS` to fit the Vercel plan and choose a small repository. Only approve a plan after reviewing its paths and proposed behavior.
 
 ## Deploy API and workers on Vercel
 
@@ -129,4 +157,4 @@ Vercel Daemons are currently in public beta and run only in production; one `iad
 
 ## Current boundary
 
-The service has real API, Temporal workflow, persistence, agent-call, sandbox, and GitHub App code paths. A live Vercel deployment still needs an authenticated Vercel project, production environment variables, the database migration, the installed GitHub App, and connected Temporal/LiteLLM/S3 services. Until those are configured, runs stop at the integration stage that is missing and do not publish an unverified patch.
+The `demo` path can create a real GitHub draft PR without Postgres, Temporal, or S3. Its signed approval state, streamed events, and temporary workspaces are ephemeral; verification checks supported file syntax and does not run repository tests. The full durable workflow still requires an authenticated Vercel project, the database migration, PostgreSQL, Temporal Cloud, shared S3-compatible artifact storage, LiteLLM, and an installed GitHub App. Neither path merges a PR automatically.

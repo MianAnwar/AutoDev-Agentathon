@@ -27,12 +27,10 @@ dependencies = [
 [project.optional-dependencies]
 worker = [
   "temporalio>=1.8,<2",
+  "vercel-sandbox>=1.0,<2",
 ]
 local = [
   "uvicorn[standard]>=0.32,<1",
-]
-vercel-sandbox = [
-  "vercel-sandbox>=1.0,<2",
 ]
 
 [project.scripts]

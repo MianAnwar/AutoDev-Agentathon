@@ -2,12 +2,15 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -409,6 +412,8 @@ async def liveness() -> dict[str, str]:
 
 @app.get("/health/ready")
 async def readiness(session: AsyncSession = Depends(get_session)) -> dict[str, str]:
+    if settings.app_env == "demo":
+        return {"status": "ready", "mode": "demo"}
     try:
         await session.execute(select(Run.id).limit(1))
     except Exception as exc:
@@ -417,4 +422,15 @@ async def readiness(session: AsyncSession = Depends(get_session)) -> dict[str, s
     return {"status": "ready"}
 
 
-app.include_router(router)
+if settings.app_env == "demo":
+    from app.demo import router as demo_router
+
+    app.include_router(demo_router)
+    if not os.environ.get("VERCEL"):
+        app.mount(
+            "/",
+            StaticFiles(directory=Path(__file__).resolve().parent.parent / "public", html=True),
+            name="demo-static",
+        )
+else:
+    app.include_router(router)

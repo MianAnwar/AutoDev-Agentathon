@@ -60,6 +60,7 @@
     .top-actions { display: flex; align-items: center; gap: 10px; }
     .subtle-button { background: white; border: 1px solid var(--line); border-radius: 7px; padding: 8px 11px; color: #475362; font-size: 12px; font-weight: 600; }
     .subtle-button:hover { border-color: #bac7d6; background: #fafbfc; }
+    .top-actions a { display: inline-flex; align-items: center; text-decoration: none; }
     .help-link { display: flex; align-items: center; gap: 7px; }
     .help-link svg { width: 14px; height: 14px; }
     .content { width: min(1360px, 100%); margin: 0 auto; padding: 27px 34px 56px; }
@@ -279,7 +280,7 @@
     <main class="main">
       <header class="topbar">
         <div class="breadcrumbs"><span>Workspace</span><span>›</span><strong>Run console</strong></div>
-        <div class="top-actions"><button class="subtle-button help-link" id="architectureButton"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/><path d="M9.7 9a2.4 2.4 0 1 1 4.1 1.7c-1 .9-1.8 1.2-1.8 2.6M12 16.7h.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Architecture & best practices</span></button></div>
+        <div class="top-actions"><button class="subtle-button help-link" id="architectureButton"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/><path d="M9.7 9a2.4 2.4 0 1 1 4.1 1.7c-1 .9-1.8 1.2-1.8 2.6M12 16.7h.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Architecture & best practices</span></button><a class="subtle-button" href="/live-demo.html">Run live GitHub PR demo →</a></div>
       </header>
       <div class="content">
         <section class="page-heading" id="run-overview">

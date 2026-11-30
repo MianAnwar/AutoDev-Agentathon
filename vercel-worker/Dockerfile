@@ -15,6 +15,6 @@ COPY pyproject.toml README.md ./
 COPY alembic.ini ./
 COPY app ./app
 COPY migrations ./migrations
-RUN pip install --no-cache-dir '.[worker,vercel-sandbox]'
+RUN pip install --no-cache-dir '.[worker]'
 
 CMD ["python", "-m", "app.worker"]

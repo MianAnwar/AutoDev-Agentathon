@@ -1,10 +1,13 @@
 import asyncio
+import ast
 import io
+import json
 import os
 import shlex
 import shutil
 import tarfile
 import time
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -446,3 +449,33 @@ async def _verify_in_vercel_sandbox(workspace: Path, sandbox_command: str) -> st
             f"Vercel Sandbox verification failed (exit {result.returncode}):\n{output}"
         )
     return output or "Vercel Sandbox verification completed without output."
+
+
+def verify_demo_in_process(run_id: str, changed_files: dict[str, str | None]) -> str:
+    """Run bounded syntax checks without executing repository code or starting a sandbox."""
+    workspace = workspace_for(run_id).resolve()
+    checks: list[str] = []
+    for relative, content in sorted(changed_files.items()):
+        candidate = (workspace / relative).resolve()
+        if not candidate.is_relative_to(workspace) or candidate.is_symlink():
+            raise RepositoryError("Verification path escaped the repository workspace")
+        if content is None:
+            continue
+        if len(content.encode("utf-8")) > 1_000_000:
+            raise RepositoryError(f"Changed file exceeds the 1 MB verification limit: {relative}")
+        try:
+            if relative.endswith(".py"):
+                ast.parse(content, filename=relative)
+                checks.append(f"Python syntax: {relative}")
+            elif relative.endswith(".json"):
+                json.loads(content)
+                checks.append(f"JSON syntax: {relative}")
+            elif relative.endswith(".toml"):
+                tomllib.loads(content)
+                checks.append(f"TOML syntax: {relative}")
+        except (SyntaxError, json.JSONDecodeError, tomllib.TOMLDecodeError) as exc:
+            raise RepositoryError(f"Static verification failed for {relative}: {exc}") from exc
+    if not checks:
+        checks.append("No supported source syntax checks applied to changed files")
+    checks.append("Repository tests were not executed; untrusted repository code is never run in this demo")
+    return "\n".join(checks)

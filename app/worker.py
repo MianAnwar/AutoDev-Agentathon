@@ -28,6 +28,14 @@ from app.temporal.workflows import RepositoryChangeWorkflow
 async def run_worker() -> None:
     settings = get_settings()
     configure_tracing("patchwork-worker")
+    if settings.app_env == "demo":
+        logging.getLogger("patchwork.worker").info(
+            "temporal_worker_disabled mode=demo reason=demo_api_runs_are_request_scoped"
+        )
+        health_server = await asyncio.start_server(_handle_health_request, "0.0.0.0", 1234)
+        async with health_server:
+            await health_server.serve_forever()
+        return
     client = await connect_temporal(settings)
     dispatcher = asyncio.create_task(dispatch_outbox(client), name="workflow-outbox-dispatcher")
     janitor = asyncio.create_task(run_workspace_janitor(), name="workspace-janitor")

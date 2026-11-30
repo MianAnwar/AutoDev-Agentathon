@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     approval_bearer_token: SecretStr | None = None
     approval_token_actor: str = "local-reviewer"
     approval_require_separation: bool = True
+    demo_state_secret: SecretStr | None = None
+    demo_state_ttl_seconds: int = Field(default=1800, ge=300, le=7200)
     database_url: str = "sqlite+aiosqlite:///./var/patchwork.db"
 
     temporal_address: str = "localhost:7233"
@@ -54,7 +56,11 @@ class Settings(BaseSettings):
     artifact_local_root: Path = Path("./var/artifacts")
     artifact_s3_bucket: str | None = None
     artifact_s3_prefix: str = "patchwork"
-    workspace_root: Path = Path("./var/workspaces")
+    workspace_root: Path = Field(
+        default_factory=lambda: Path("/tmp/patchwork/workspaces")
+        if os.environ.get("VERCEL")
+        else Path("./var/workspaces")
+    )
     workspace_ttl_hours: int = Field(default=24, ge=1, le=720)
     approval_timeout_hours: int = Field(default=168, ge=1, le=2160)
     max_plan_revisions: int = Field(default=2, ge=0, le=5)
@@ -107,6 +113,13 @@ class Settings(BaseSettings):
                 raise ValueError("LITELLM_API_KEY is required on the production agent worker")
             if not self.github_app_id or not self.github_app_private_key:
                 raise ValueError("GitHub App credentials are required on the production agent worker")
+        if self.app_env == "demo":
+            if not self.litellm_api_key or not self.github_app_id or not self.github_app_private_key:
+                raise ValueError("LiteLLM and GitHub App credentials are required in demo mode")
+            if not self.demo_state_secret:
+                raise ValueError("DEMO_STATE_SECRET is required in demo mode")
+            if len(self.demo_state_secret.get_secret_value()) < 32:
+                raise ValueError("DEMO_STATE_SECRET must be at least 32 characters in demo mode")
         if self.app_env == "production" and self.process_role == "sandbox":
             if self.sandbox_backend == "docker":
                 if not self.sandbox_runtime:
@@ -115,7 +128,13 @@ class Settings(BaseSettings):
                     raise ValueError("Production sandbox workers require a configured verification command")
                 if "@sha256:" not in self.sandbox_image:
                     raise ValueError("Production SANDBOX_IMAGE must be pinned by digest")
-        if self.process_role == "api" and self.approval_require_separation and self.api_bearer_token and self.approval_bearer_token:
+        if (
+            self.app_env != "demo"
+            and self.process_role == "api"
+            and self.approval_require_separation
+            and self.api_bearer_token
+            and self.approval_bearer_token
+        ):
             if secrets.compare_digest(
                 self.api_bearer_token.get_secret_value(), self.approval_bearer_token.get_secret_value()
             ):

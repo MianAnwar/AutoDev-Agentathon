@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Patchwork · Live GitHub demo</title>
+  <style>
+    :root { color-scheme: light; --ink:#192432; --muted:#657386; --line:#dfe6ed; --blue:#315fbd; --green:#25724d; --red:#9c3d38; --paper:#f5f7fa; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+    main { width:min(900px,calc(100% - 32px)); margin:36px auto 80px; }
+    .top { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:22px; }
+    .brand { font-size:13px; font-weight:800; letter-spacing:.12em; color:#49617e; text-transform:uppercase; }
+    a { color:var(--blue); }
+    h1 { margin:0; font-size:clamp(28px,5vw,42px); line-height:1.1; letter-spacing:-.04em; }
+    .intro { color:var(--muted); max-width:720px; margin:10px 0 24px; }
+    .notice { padding:12px 15px; background:#fff8e9; border:1px solid #eedcb7; border-radius:9px; color:#775c2d; margin:20px 0; font-size:13px; }
+    .card { background:white; border:1px solid var(--line); border-radius:12px; padding:20px; margin:16px 0; box-shadow:0 4px 18px #1d34430a; }
+    .card h2 { margin:0 0 14px; font-size:16px; }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    label { display:block; color:#526173; font-size:12px; font-weight:700; margin:0 0 6px; }
+    input,textarea,select { width:100%; border:1px solid #ccd6e1; border-radius:7px; padding:10px 11px; color:var(--ink); background:#fff; font:inherit; font-size:14px; }
+    textarea { min-height:104px; resize:vertical; }
+    .field { margin-bottom:15px; }
+    .hint { color:#7b8794; font-size:11px; margin-top:5px; }
+    button { border:0; border-radius:7px; background:var(--blue); color:white; font-weight:750; padding:10px 15px; cursor:pointer; }
+    button.secondary { background:#eef2f7; color:#40536b; border:1px solid #d8e0e9; }
+    button.danger { background:#fff; color:var(--red); border:1px solid #e4c8c6; }
+    button:disabled { opacity:.55; cursor:wait; }
+    .row { display:flex; gap:9px; align-items:center; flex-wrap:wrap; }
+    .hidden { display:none !important; }
+    .status { display:inline-flex; align-items:center; gap:7px; border:1px solid var(--line); border-radius:20px; padding:5px 10px; font-size:12px; font-weight:700; color:#506074; }
+    .dot { width:7px; height:7px; border-radius:50%; background:#8b9aac; }
+    .status.waiting .dot { background:#d19533; }
+    .status.done .dot { background:#2e9c68; }
+    .status.failed .dot { background:#c64c45; }
+    .event { display:grid; grid-template-columns:140px 1fr; gap:12px; border-top:1px solid #edf0f3; padding:10px 0; font-size:13px; }
+    .event:first-child { border-top:0; }
+    .event b { color:#47617d; }
+    .change { padding:11px 0; border-top:1px solid #edf0f3; }
+    .change:first-child { border-top:0; }
+    .change code { color:#2857a5; font-size:13px; }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#f6f8fb; border:1px solid #e7edf3; border-radius:8px; padding:12px; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; max-height:360px; overflow:auto; }
+    .pr { padding:16px; border:1px solid #cfe5d7; background:#f3fbf6; border-radius:9px; }
+    .pr strong { color:var(--green); }
+    .error { color:var(--red); font-size:13px; white-space:pre-wrap; margin-top:12px; }
+    .small { color:var(--muted); font-size:12px; }
+    @media (max-width:650px) { .grid { grid-template-columns:1fr; gap:0; } .event { grid-template-columns:1fr; gap:2px; } main { margin-top:20px; } .card { padding:16px; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="top"><div class="brand">Patchwork · Hackathon demo</div><a href="/">Back to simulator</a></div>
+  <h1>Live GitHub PR run</h1>
+  <p class="intro">This demo investigates a public repository, proposes a bounded plan, waits for your explicit approval, checks changed files without executing repository code, and opens a real draft pull request.</p>
+  <div class="notice"><strong>Live side effect:</strong> Approving a plan writes a branch and draft PR to GitHub. Use a small repository you control with the Patchwork GitHub App installed. This page assumes access has already been verified by your upstream login. Run state is held in the page and a short-lived signed token; refreshing clears it.</div>
+
+  <section class="card" aria-labelledby="requestTitle">
+    <h2 id="requestTitle">1 · Start a run</h2>
+    <form id="runForm">
+      <div class="field">
+        <label for="repo">Public GitHub repository</label>
+        <input id="repo" type="url" required placeholder="https://github.com/owner/python-project">
+      </div>
+      <div class="grid">
+        <div class="field">
+          <label for="requestType">Request type</label>
+          <select id="requestType"><option value="bug">Bug</option><option value="feature">Feature</option><option value="investigation">Investigation</option><option value="refactor">Refactor</option></select>
+        </div>
+        <div class="field">
+          <label for="request">Request</label>
+          <textarea id="request" required minlength="12" placeholder="Describe the bug or feature and the expected behavior."></textarea>
+        </div>
+      </div>
+      <div class="row"><button id="startButton" type="submit">Investigate and propose plan</button><span id="runStatus" class="status hidden"><i class="dot"></i><span></span></span></div>
+      <div id="startError" class="error" role="alert"></div>
+    </form>
+  </section>
+
+  <section id="planCard" class="card hidden" aria-labelledby="planTitle">
+    <h2 id="planTitle">2 · Review the plan</h2>
+    <div id="runMeta" class="small"></div>
+    <h3 id="diagnosisTitle">Diagnosis</h3><p id="diagnosis"></p>
+    <h3>Proposed file changes</h3><div id="changes"></div>
+    <h3>Verification plan</h3><ul id="testPlan"></ul>
+    <h3>Plan summary</h3><pre id="planMarkdown"></pre>
+    <p class="small">If the plan needs changes, start a new run with a revised request. Approval is a separate action and immediately begins implementation.</p>
+    <div class="row"><button id="approveButton" type="button">Approve plan and create draft PR</button><span id="approvalStatus" class="status hidden"><i class="dot"></i><span></span></span></div>
+    <div id="approvalError" class="error" role="alert"></div>
+  </section>
+
+  <section id="eventsCard" class="card hidden" aria-labelledby="eventsTitle">
+    <h2 id="eventsTitle">Run activity</h2><div id="events"></div>
+  </section>
+
+  <section id="resultCard" class="card hidden" aria-labelledby="resultTitle">
+    <h2 id="resultTitle">3 · Pull request</h2>
+    <div id="prResult"></div>
+    <h3>Verification output</h3><pre id="verification"></pre>
+    <h3>Approved patch</h3><pre id="patch"></pre>
+  </section>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let runState = null;
+  function setStatus(id, text, kind='waiting') {
+    const node = $(id); node.className = `status ${kind}`; node.querySelector('span').textContent = text;
+  }
+  function addEvents(items) {
+    const root = $('events');
+    for (const item of items || []) {
+      const row = document.createElement('div'); row.className = 'event';
+      const stage = document.createElement('b'); stage.textContent = `${item.stage} · ${item.status}`;
+      const message = document.createElement('span'); message.textContent = item.message;
+      row.append(stage, message); root.append(row);
+    }
+    $('eventsCard').classList.remove('hidden');
+  }
+  async function consumeSSE(response, onEvent) {
+    if (!response.ok) {
+      let message = `Request failed (${response.status})`;
+      try { message = (await response.json()).detail || message; } catch {}
+      throw new Error(message);
+    }
+    if (!response.body) throw new Error('Streaming responses are not available in this browser.');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    function dispatch(frame) {
+      if (!frame.trim()) return;
+      let event = 'message';
+      const data = [];
+      for (const line of frame.split(/\r?\n/)) {
+        if (line.startsWith('event:')) event = line.slice(6).trim();
+        else if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
+      }
+      if (data.length) onEvent(event, JSON.parse(data.join('\n')));
+    }
+    while (true) {
+      const {value, done} = await reader.read();
+      buffer += decoder.decode(value || new Uint8Array(), {stream: !done});
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop() || '';
+      for (const frame of frames) dispatch(frame);
+      if (done) break;
+    }
+    dispatch(buffer);
+  }
+  function showPlan(result) {
+    runState = result;
+    const metrics = result.metrics || {};
+    $('runMeta').textContent = `Run ${result.run_id} · ${result.repo_slug} · source ${result.source_commit} · planning ${metrics.calls || 0} calls / ${metrics.tokens || 0} tokens / $${Number(metrics.spend_usd || 0).toFixed(6)}`;
+    $('diagnosis').textContent = result.diagnosis.root_cause;
+    $('changes').replaceChildren();
+    for (const item of result.plan.changes) {
+      const row = document.createElement('div'); row.className = 'change';
+      const code = document.createElement('code'); code.textContent = `${item.action} ${item.path}`;
+      const why = document.createElement('div'); why.textContent = item.rationale;
+      row.append(code, why); $('changes').append(row);
+    }
+    $('testPlan').replaceChildren();
+    for (const test of result.plan.test_plan) { const li=document.createElement('li'); li.textContent=test; $('testPlan').append(li); }
+    $('planMarkdown').textContent = result.plan_markdown;
+    $('planCard').classList.remove('hidden');
+    $('approveButton').disabled = false;
+    setStatus('runStatus', 'Awaiting reviewer approval');
+  }
+  async function sendApproval() {
+    if (!runState) return;
+    $('approvalError').textContent = '';
+    $('approveButton').disabled = true;
+    setStatus('approvalStatus', 'Implementing, verifying, and publishing…');
+    try {
+      const response = await fetch(`/v1/demo/runs/${encodeURIComponent(runState.run_id)}/approve`, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({state_token:runState.state_token,plan_hash:runState.plan_hash})
+      });
+      let body = null;
+      await consumeSSE(response, (event, data) => {
+        if (event === 'progress') addEvents([data]);
+        else if (event === 'result') body = data;
+        else if (event === 'error') throw new Error(data.message || 'Workflow failed.');
+      });
+      if (!body) throw new Error('The workflow ended without a result. Check the Vercel Function logs.');
+      $('resultCard').classList.remove('hidden');
+      $('prResult').innerHTML = '';
+      const box = document.createElement('div'); box.className='pr';
+      const success = document.createElement('strong'); success.textContent='Draft pull request created';
+      const link = document.createElement('a'); link.href=body.pull_request_url; link.target='_blank'; link.rel='noopener noreferrer'; link.textContent=body.pull_request_url;
+      const metrics = body.metrics || {};
+      const info = document.createElement('div'); info.className='small'; info.textContent=`Branch ${body.branch} · commit ${body.commit} · implementation ${metrics.calls || 0} call(s) / ${metrics.tokens || 0} tokens / $${Number(metrics.spend_usd || 0).toFixed(6)}`;
+      box.append(success,document.createElement('br'),link,info); $('prResult').append(box);
+      $('verification').textContent=body.verification; $('patch').textContent=body.patch;
+      setStatus('approvalStatus','Completed','done'); setStatus('runStatus','Draft PR created','done');
+      $('resultCard').scrollIntoView({behavior:'smooth',block:'start'});
+    } catch (error) {
+      $('approvalError').textContent = error.message;
+      setStatus('approvalStatus','Needs attention','failed');
+      $('approveButton').disabled = false;
+    }
+  }
+  $('runForm').addEventListener('submit', async (event) => {
+    event.preventDefault(); $('startError').textContent=''; $('events').replaceChildren(); $('planCard').classList.add('hidden'); $('resultCard').classList.add('hidden');
+    $('startButton').disabled=true; setStatus('runStatus','Reading repository and creating a review plan…');
+    try {
+      const response=await fetch('/v1/demo/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repo_url:$('repo').value.trim(),request:$('request').value.trim(),request_type:$('requestType').value})});
+      let body = null;
+      await consumeSSE(response, (event, data) => {
+        if (event === 'progress') addEvents([data]);
+        else if (event === 'result') body = data;
+        else if (event === 'error') throw new Error(data.message || 'Workflow failed.');
+      });
+      if(!body) throw new Error('The workflow ended without a result. Check the Vercel Function logs.');
+      showPlan(body); $('planCard').scrollIntoView({behavior:'smooth',block:'start'});
+    } catch(error) { $('startError').textContent=error.message; setStatus('runStatus','Run failed','failed'); }
+    finally { $('startButton').disabled=false; }
+  });
+  $('approveButton').addEventListener('click',()=>sendApproval());
+</script>
+</body>
+</html>

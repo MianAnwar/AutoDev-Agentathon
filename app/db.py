@@ -2,8 +2,9 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import NullPool, StaticPool
 
 from app.config import get_settings
 
@@ -14,10 +15,15 @@ class Base(DeclarativeBase):
 
 settings = get_settings()
 if settings.database_url.startswith("sqlite+"):
-    Path("./var").mkdir(parents=True, exist_ok=True)
+    database_path = make_url(settings.database_url).database
+    if database_path and database_path != ":memory:":
+        Path(database_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
 
 connect_args = {"timeout": 30} if settings.database_url.startswith("sqlite+") else {}
 engine_options = {"connect_args": connect_args}
+if settings.database_url.endswith("/:memory:"):
+    engine_options["poolclass"] = StaticPool
+    engine_options["connect_args"] = {"check_same_thread": False}
 if (
     settings.app_env == "production"
     and settings.process_role == "api"
