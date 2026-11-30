@@ -54,10 +54,10 @@
     .user-name { color: #e6ebf1; font-size: 12px; font-weight: 600; }
     .user-role { color: #8d9aa8; font-size: 10px; padding-top: 2px; }
     .main { min-width: 0; }
-    .topbar { height: 62px; border-bottom: 1px solid #e8ecf1; background: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 34px; }
+    .topbar { min-height: 62px; border-bottom: 1px solid #e8ecf1; background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 34px; }
     .breadcrumbs { display: flex; align-items: center; gap: 9px; color: #8793a0; font-size: 12px; }
     .breadcrumbs strong { color: #394451; font-weight: 600; }
-    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .top-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
     .subtle-button { background: white; border: 1px solid var(--line); border-radius: 7px; padding: 8px 11px; color: #475362; font-size: 12px; font-weight: 600; }
     .subtle-button:hover { border-color: #bac7d6; background: #fafbfc; }
     .top-actions a { display: inline-flex; align-items: center; text-decoration: none; }
@@ -237,7 +237,7 @@
     @media (max-width: 620px) {
       .app { grid-template-columns: 1fr; }
       .sidebar { display: none; }
-      .topbar { height: 52px; padding: 0 15px; }
+      .topbar { min-height: 52px; height: auto; padding: 8px 15px; }
       .content { padding: 18px 12px 30px; }
       .page-heading { margin-bottom: 15px; }
       h1 { font-size: 21px; }
@@ -280,7 +280,7 @@
     <main class="main">
       <header class="topbar">
         <div class="breadcrumbs"><span>Workspace</span><span>›</span><strong>Run console</strong></div>
-        <div class="top-actions"><button class="subtle-button help-link" id="architectureButton"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/><path d="M9.7 9a2.4 2.4 0 1 1 4.1 1.7c-1 .9-1.8 1.2-1.8 2.6M12 16.7h.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Architecture & best practices</span></button><a class="subtle-button" href="/live-demo.html">Run live GitHub PR demo →</a></div>
+        <div class="top-actions"><button class="subtle-button help-link" id="architectureButton"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/><path d="M9.7 9a2.4 2.4 0 1 1 4.1 1.7c-1 .9-1.8 1.2-1.8 2.6M12 16.7h.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Architecture & best practices</span></button><a class="subtle-button" href="/live-demo.html">Run live GitHub PR demo →</a><a class="subtle-button" href="/bug-to-pr-agent-simulator.html">Bug-to-PR Agent Simulator ↗</a></div>
       </header>
       <div class="content">
         <section class="page-heading" id="run-overview">
